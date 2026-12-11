@@ -68,6 +68,7 @@ svg.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .acts button{font-size:13.5px;padding:5px 10px;min-height:38px}
 .app.paused .chips{display:none}
+.msg .st{color:var(--mute);font-size:13px;margin-left:8px}.msg .tm{display:block;color:var(--mute);font-size:11.5px;margin-top:4px;font-family:var(--mono)}
 .typing{display:inline-flex;gap:4px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:bl 1s infinite}.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes bl{50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.typing i{animation:none}.evalbar i{transition:none}}
@@ -143,6 +144,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  <h3>Coach</h3>
  <label class="tog"><input type="checkbox" id="optAuto" checked> Coach meldet sich bei Fehlern</label>
  <label class="tog"><input type="checkbox" id="optEval" checked> Bewertungsleiste anzeigen</label>
+ <label class="tog"><input type="checkbox" id="optTimes"> Antwortzeiten des Coachs anzeigen</label>
  <h3>KI-Coach (eigener Schlüssel)</h3>
  <div class="seg" id="segProv"><button data-p="gemini">Google Gemini</button><button data-p="openai">OpenAI</button></div>
  <div class="keyrow"><input id="apiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="API-Schlüssel"><button class="pri" id="bKey">Prüfen</button></div>
@@ -169,7 +171,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
 /* ---------- Einstellungen & Partie-Zustand ---------- */
-const set=Object.assign({pref:'w',elo:600,auto:true,showEval:true,adapt:true},store.get('zlc_set',{}));
+const set=Object.assign({pref:'w',elo:600,auto:true,showEval:true,adapt:true,times:false},store.get('zlc_set',{}));
 let S=store.get('zlc_game',null);
 if(!S||!Array.isArray(S.moves))S={color:'w',moves:[],recs:{},chat:[],paused:null};
 if(!Array.isArray(S.log))S.log=[];if(!S.tries)S.tries={};if(!S.gid)S.gid=Date.now();S.undos=S.undos||0;
@@ -393,6 +395,7 @@ Wahrheit:
 - Du siehst das Brett nicht. Aussagen über Figuren, Felder, Angriffe, Fesselungen und Züge stützt du nur auf die Angaben unten oder auf geprüfte Folgen (analyse_moves). Rate nie.
 - Empfiehlst, lobst oder verwirfst du einen Zug, der unten nicht steht, prüfe ihn vorher mit analyse_moves. Drohungen der Gegenseite: opponent_threats.
 - Ob eine Figur gedeckt oder gefährdet ist, entnimmst du nur der Zeile „Angriffe und Deckung“ oder einer geprüften Folge. Zähle Angreifer gegen Verteidiger, statt zu raten.
+- Die Angaben unten sind schon von der Engine geprüft. Rufe Werkzeuge nur auf, wenn du einen Zug beurteilen willst, der dort nicht steht, und höchstens zweimal pro Antwort.
 - Ist ein Zug illegal, nenne den Grund (z. B. Fesselung oder Schach).
 - Ein Matt erklärst du nur mit dem angegebenen Mattbild: welche Nachbarfelder des Königs besetzt oder bewacht sind. Erfinde keine Faustregeln.
 - Ältere Nachrichten können veraltet sein (Zurücknahmen). Es gilt nur die aktuelle Stellung. [App]-Zeilen sind Ereignisse der App.
@@ -432,7 +435,7 @@ const TOOLS=[
  {name:'analyse_moves',description:'Spielt eine Zugfolge (SAN, deutsch oder englisch, z. B. ["Lxf7+","Kxf7"]) und gibt die Engine-Bewertung, die besten Fortsetzungen mit Beschreibung, Material und angegriffene Figuren zurück. Start ist die aktuelle Stellung, oder mit ab="vor_letztem_zug" die Stellung vor dem letzten Zug des Schülers (um Alternativen zu seinem Zug zu prüfen). Leere Liste: Startstellung genauer analysieren.',
   inputSchema:{type:'object',properties:{moves:{type:'array',items:{type:'string'}},ab:{type:'string',enum:['aktuell','vor_letztem_zug']}},required:['moves']},
   async execute({moves,ab}){const lr=lastRec();const t=new Chess(ab==='vor_letztem_zug'&&lr&&lr.fenB?lr.fenB:g.fen());const played=[];for(const mv of(moves||[]).slice(0,10)){const r=t.move(en(mv),{sloppy:true});if(!r){const why=illegalWhy(t);throw Error(`Der Zug ${mv} ist nach ${played.join(' ')||'der aktuellen Stellung'} nicht legal${why?'. Grund: '+why:''}. Legale Züge: ${t.moves().map(de).join(', ')}`)}played.push(de(r.san))}
-   const a=await ana(t.fen(),{depth:14,time:2500});const m=material(t.fen());
+   const a=await ana(t.fen(),{depth:12,time:1200});const m=material(t.fen());
    return{gespielt:played.join(' ')||'(keine)',fen:t.fen(),am_zug:colorName(t.turn()),bewertung_weiss:fmtW(a.value),partie_vorbei:t.game_over()?(t.in_checkmate()?'Matt':'Remis'):null,beste_fortsetzungen:a.cands.slice(0,3).map(c=>({zug:c.san,bewertung_weiss:fmtW(c.v),folge:narrate(t.fen(),c.pv,5)})),material:`Weiß ${m.w}, Schwarz ${m.b}`,gefaehrdet:hanging(t.fen()),fesselungen:pins(t.fen()).map(p=>p.text)}}},
  {name:'opponent_threats',description:'Zeigt, was die Seite, die gerade NICHT am Zug ist, spielen würde, wenn sie jetzt noch einmal ziehen dürfte – also ihre Drohungen.',
   inputSchema:{type:'object',properties:{}},
@@ -452,7 +455,8 @@ function scrollChat(){const box=$('msgs');const last=box.lastElementChild;if(!la
 function renderChat(){const box=$('msgs');box.textContent='';for(const m of S.chat)box.appendChild(msgEl(m));scrollChat()}
 function msgEl(m){const d=document.createElement('div');d.className='msg '+m.who;d.dataset.id=m.id;
  if(m.who==='coach'&&m.kind==='mistake'){const b=document.createElement('span');b.className='badge '+m.cls;b.textContent=`${CN[m.cls]}: ${m.label}`;d.appendChild(b)}
- const t=document.createElement('div');t.className='txt';if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>';else t.innerHTML=md(m.text);d.appendChild(t);
+ const t=document.createElement('div');t.className='txt';if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=md(m.text);d.appendChild(t);
+ if(set.times&&m.timing&&!m.pending){const s=document.createElement('span');s.className='tm';s.textContent=m.timing;d.appendChild(s)}
  if(m.acts&&!m.used){const a=document.createElement('div');a.className='acts';for(const[k,l,c]of m.acts){const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.onclick=()=>{m.used=true;tact(k)};a.appendChild(b)}d.appendChild(a)}
  if(mode==='game'&&m.kind==='mistake'&&S.paused===m.ply&&S.chat.filter(x=>x.kind==='mistake'&&x.ply===m.ply).at(-1)===m){const a=document.createElement('div');a.className='acts';
   for(const[k,l,c]of[['undo','↶ Zurücknehmen','pri'],['show','Besseren Zug zeigen',''],['go','Weiterspielen','']]){const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.onclick=()=>act(k,m.ply);a.appendChild(b)}d.appendChild(a)}
@@ -474,10 +478,15 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  if(!sample){if(!o.msg)coachSay(o.kind==='threat'?await threatText():fallback(o.kind));saveGame();return}
  const m=o.msg||push({who:'coach',text:'',pending:true});m.pending=true;let got=false;upd(m);
  asking=new AbortController();const my=asking;syncSend();
+ const t0=performance.now();m.status='Engine rechnet …';m.timing='';upd(m);
  try{await Promise.race([ana(g.fen()),sleep(5000)])}catch{}
  let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
+ if(o.kind==='threat'&&mode==='game')try{const t=await threats();checks='Drohungen der Gegenseite (schon von der Engine geprüft, opponent_threats ist dafür nicht nötig): '+JSON.stringify(t)}catch{}
+ const tPre=performance.now()-t0;if(my.signal.aborted){m.pending=false;asking=null;syncSend();upd(m);return}m.status='Coach denkt nach …';upd(m);
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}`;
- try{const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onText:({text})=>{got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}}
+ try{const TL={analyse_moves:a=>`prüfe ${(a.moves||[]).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
+  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
+  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} (${st.rounds} Runde${st.rounds===1?'':'n'})${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} · ${r.model}`}
  catch(e){const c=e&&e.code;if(my.signal.aborted)m.text=((e&&e.text)||(got?m.text:''))+' …(abgebrochen)';else if(!o.msg||got)m.text=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';else if(c==='auth')sys(e.message)}
  if((!got||!String(m.text).replace(' …(abgebrochen)','').trim())&&m.fb)m.text=m.fb;
  m.pending=false;asking=null;syncSend();upd(m);saveGame();
@@ -557,11 +566,11 @@ function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),
  el.innerHTML=`<div class="kpis"><div class="kpi"><b>${n}</b><span>Partien · ${cnt('sieg')} S, ${cnt('remis')} R, ${cnt('niederlage')} N</span></div><div class="kpi"><b>${last??'–'} %</b><span>Genauigkeit, letzte 5${tr}</span></div><div class="kpi"><b>${dn}</b><span>Aufgaben fällig · ${P.learned||0} gelernt</span></div></div>`+
   (G.length>1?`<div class="spark" role="img" aria-label="Genauigkeit der letzten ${Math.min(12,G.length)} Partien">${G.slice(-12).map(x=>`<i style="height:${Math.max(4,x.acc)}%" title="${x.acc} %"></i>`).join('')}</div>`:'')+
   (top.length?`<ul class="themes">${top.map(([k,c])=>`<li><span>${esc(THEMES[k][0])}</span><small>${c}× in den letzten Partien</small></li>`).join('')}</ul>`:'')}
-function syncSheet(){renderProg();$('optAdapt').checked=set.adapt;[...$('segColor').children].forEach(b=>b.classList.toggle('on',b.dataset.c===set.pref));$('elo').value=set.elo;$('eloTxt').textContent=set.elo+' Elo';$('optAuto').checked=set.auto;$('optEval').checked=set.showEval}
+function syncSheet(){renderProg();$('optAdapt').checked=set.adapt;[...$('segColor').children].forEach(b=>b.classList.toggle('on',b.dataset.c===set.pref));$('elo').value=set.elo;$('eloTxt').textContent=set.elo+' Elo';$('optAuto').checked=set.auto;$('optEval').checked=set.showEval;$('optTimes').checked=set.times}
 $('bSet').onclick=openSheet;$('bClose').onclick=()=>{$('sheet').hidden=true};$('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))$('sheet').hidden=true});
 $('segColor').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;set.pref=b.dataset.c;saveSet();syncSheet()});
 $('elo').oninput=()=>{set.elo=+$('elo').value;$('eloTxt').textContent=set.elo+' Elo';saveSet();renderInfo()};
-$('optAuto').onchange=()=>{set.auto=$('optAuto').checked;saveSet()};$('optEval').onchange=()=>{set.showEval=$('optEval').checked;saveSet();renderInfo()};
+$('optTimes').onchange=()=>{set.times=$('optTimes').checked;saveSet();renderChat()};$('optAuto').onchange=()=>{set.auto=$('optAuto').checked;saveSet()};$('optEval').onchange=()=>{set.showEval=$('optEval').checked;saveSet();renderInfo()};
 $('bNew').onclick=()=>{$('sheet').hidden=true;newGame()};
 $('optAdapt').onchange=()=>{set.adapt=$('optAdapt').checked;saveSet()};
 $('bTrain').onclick=()=>{mode==='train'?endTraining():startTraining()};$('bTrain2').onclick=startTraining;

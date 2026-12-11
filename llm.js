@@ -33,27 +33,53 @@
 
   class LlmError extends Error { constructor(msg, code) { super(msg); this.code = code } }
 
-  async function call(provider, url, init, outer) {
+  function link(outer, ms) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), TIMEOUT);
+    const t = setTimeout(() => ctl.abort(), ms);
     const stop = () => ctl.abort();
     if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener('abort', stop, { once: true }) }
+    return { signal: ctl.signal, done: () => { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) } };
+  }
+  async function fail(res, provider) {
+    let detail = '';
+    try { const b = await res.json(); detail = (b && b.error && b.error.message) || '' } catch {}
+    let e;
+    if (res.status === 401 || res.status === 403 || /api key not valid|incorrect api key|invalid api key/i.test(detail))
+      e = new LlmError(`Der ${LABEL[provider]}-Schlüssel wurde abgelehnt. Prüfe ihn in den Einstellungen (⚙︎).`, 'auth');
+    else if (res.status === 429) e = new LlmError(`${LABEL[provider]} meldet ein erreichtes Limit oder fehlendes Guthaben. Versuch es später nochmal.`, 'rate_limited');
+    else if (res.status === 404) e = new LlmError(`Das Modell ist bei ${LABEL[provider]} nicht verfügbar. Prüfe den Schlüssel in den Einstellungen erneut.`, 'model');
+    else e = new LlmError(`${LABEL[provider]} konnte die Anfrage nicht bearbeiten (${res.status}).${detail ? ' ' + detail : ''}`, 'http');
+    e.status = res.status; e.detail = detail; throw e;
+  }
+  async function open(provider, url, init, outer, ms) {
+    const l = link(outer, ms);
     let res;
-    try { res = await fetch(url, { ...init, signal: ctl.signal }) }
-    catch (e) {
-      if (outer && outer.aborted) throw e;
-      throw new LlmError(`${LABEL[provider]} hat nicht geantwortet. Prüfe Internetverbindung und Schlüssel.`, 'network');
-    } finally { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) }
-    if (!res.ok) {
-      let detail = '';
-      try { const b = await res.json(); detail = (b && b.error && b.error.message) || '' } catch {}
-      if (res.status === 401 || res.status === 403 || /api key not valid|incorrect api key|invalid api key/i.test(detail))
-        throw new LlmError(`Der ${LABEL[provider]}-Schlüssel wurde abgelehnt. Prüfe ihn in den Einstellungen (⚙︎).`, 'auth');
-      if (res.status === 429) throw new LlmError(`${LABEL[provider]} meldet ein erreichtes Limit oder fehlendes Guthaben. Versuch es später nochmal.`, 'rate_limited');
-      if (res.status === 404) throw new LlmError(`Das Modell ist bei ${LABEL[provider]} nicht verfügbar. Prüfe den Schlüssel in den Einstellungen erneut.`, 'model');
-      throw new LlmError(`${LABEL[provider]} konnte die Anfrage nicht bearbeiten (${res.status}).${detail ? ' ' + detail : ''}`, 'http');
+    try { res = await fetch(url, { ...init, signal: l.signal }) }
+    catch (e) { l.done(); if (outer && outer.aborted) throw e; throw new LlmError(`${LABEL[provider]} hat nicht geantwortet. Prüfe Internetverbindung und Schlüssel.`, 'network') }
+    if (!res.ok) { l.done(); await fail(res, provider) }
+    return { res, done: l.done };
+  }
+  async function call(provider, url, init, outer) {
+    const { res, done } = await open(provider, url, init, outer, TIMEOUT);
+    try { return await res.json() } finally { done() }
+  }
+  /* Liest eine Server-Sent-Events-Antwort und liefert jedes JSON-Ereignis. */
+  async function sse(res, onEvent) {
+    const rd = res.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const d = line.slice(5).trim();
+        if (d === '[DONE]') return;
+        try { onEvent(JSON.parse(d)) } catch {}
+      }
     }
-    return res.json();
   }
   const headers = (p, key) => p === 'gemini'
     ? { 'Content-Type': 'application/json', 'x-goog-api-key': key }
@@ -73,13 +99,21 @@
     return ['gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o-mini'].find(id => ids.includes(id)) || ids.find(id => /^gpt-[\d.o]+-mini$/.test(id)) || DEFAULT_MODEL.openai;
   }
 
-  async function runTool(tools, name, args) {
+  async function runTool(tools, name, args, o) {
     const t = tools.find(x => x.name === name);
+    if (o.onTool) try { o.onTool({ name, args: args || {} }) } catch {}
+    o.stats.tools++;
     if (!t) return { fehler: `Unbekanntes Werkzeug ${name}` };
+    const t0 = performance.now();
     try { return await t.execute(args || {}) } catch (e) { return { fehler: String((e && e.message) || e) } }
+    finally { o.stats.toolMs += performance.now() - t0 }
   }
 
-  async function gemini(cfg, prompt, tools, signal) {
+  /* Gemini denkt sonst vor jeder Antwort lange nach. Welche Einstellung das Modell kennt, hängt von der
+     Modellgeneration ab: der Reihe nach probieren und das Ergebnis pro Modell merken. */
+  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];
+  const thinkKey = m => 'zlc_think_' + m;
+  async function gemini(cfg, prompt, tools, o) {
     const decl = tools.map(t => {
       const d = { name: t.name, description: t.description };
       const p = t.inputSchema;
@@ -87,47 +121,81 @@
       return d;
     });
     const contents = [{ role: 'user', parts: [{ text: prompt }] }];
+    let ti = Math.min(THINK.length - 1, Math.max(0, +(read(thinkKey(cfg.model)) || 0)));
     for (let round = 0; round <= MAX_ROUNDS; round++) {
       const body = { contents, generationConfig: { temperature: 0.4 } };
+      if (THINK[ti]) body.generationConfig.thinkingConfig = THINK[ti];
       if (decl.length && round < MAX_ROUNDS) body.tools = [{ functionDeclarations: decl }];
-      const d = await call('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:generateContent`,
-        { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, signal);
-      const content = d && d.candidates && d.candidates[0] && d.candidates[0].content;
-      const parts = (content && content.parts) || [];
+      let conn;
+      const t0 = performance.now();
+      try {
+        conn = await open('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
+          { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, o.signal, TIMEOUT);
+      } catch (e) {
+        if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) { ti++; write(thinkKey(cfg.model), ti); round--; continue }
+        throw e;
+      }
+      const parts = [];
+      let text = '';
+      try {
+        await sse(conn.res, ev => {
+          const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
+          for (const p of ps) {
+            parts.push(p);
+            if (p.text && !p.thought) { text += p.text; if (o.onText) o.onText({ text }) }
+          }
+        });
+      } finally { conn.done(); o.stats.llmMs += performance.now() - t0; o.stats.rounds++ }
       const calls = parts.filter(p => p.functionCall);
       if (!calls.length) {
-        const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+        text = text.trim();
         if (!text) throw new LlmError('Gemini hat keine Antwort geliefert. Möglicherweise wurde die Anfrage gefiltert.', 'empty');
         return text;
       }
       contents.push({ role: 'model', parts });   // unverändert zurückgeben (enthält ggf. Denk-Signaturen)
       const out = [];
-      for (const c of calls) out.push({ functionResponse: { name: c.functionCall.name, response: { result: await runTool(tools, c.functionCall.name, c.functionCall.args) } } });
+      for (const c of calls) out.push({ functionResponse: { name: c.functionCall.name, response: { result: await runTool(tools, c.functionCall.name, c.functionCall.args, o) } } });
       contents.push({ role: 'user', parts: out });
     }
     throw new LlmError('Der Coach hat zu lange gerechnet. Frag bitte nochmal.', 'rounds');
   }
 
-  async function openai(cfg, prompt, tools, signal) {
+  async function openai(cfg, prompt, tools, o) {
     const defs = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema || { type: 'object', properties: {} } } }));
     const messages = [{ role: 'user', content: prompt }];
     for (let round = 0; round <= MAX_ROUNDS; round++) {
-      const body = { model: cfg.model, messages };
+      const body = { model: cfg.model, messages, stream: true };
+      if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = 'low';
       if (defs.length && round < MAX_ROUNDS) body.tools = defs;
-      const d = await call('openai', `${OPENAI}/chat/completions`,
-        { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, signal);
-      const msg = d && d.choices && d.choices[0] && d.choices[0].message;
-      if (!msg) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
-      if (!msg.tool_calls || !msg.tool_calls.length) {
-        const text = String(msg.content || '').trim();
+      const t0 = performance.now();
+      const conn = await open('openai', `${OPENAI}/chat/completions`,
+        { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, TIMEOUT);
+      let text = '';
+      const calls = [];
+      try {
+        await sse(conn.res, ev => {
+          const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
+          if (!d) return;
+          if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
+          for (const tc of d.tool_calls || []) {
+            const c = calls[tc.index] || (calls[tc.index] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+            if (tc.id) c.id = tc.id;
+            if (tc.function && tc.function.name) c.function.name += tc.function.name;
+            if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
+          }
+        });
+      } finally { conn.done(); o.stats.llmMs += performance.now() - t0; o.stats.rounds++ }
+      const tc = calls.filter(Boolean);
+      if (!tc.length) {
+        text = text.trim();
         if (!text) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
         return text;
       }
-      messages.push(msg);
-      for (const c of msg.tool_calls) {
+      messages.push({ role: 'assistant', content: text || null, tool_calls: tc });
+      for (const c of tc) {
         let args = {};
         try { args = JSON.parse(c.function.arguments || '{}') } catch {}
-        messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(await runTool(tools, c.function.name, args)) });
+        messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(await runTool(tools, c.function.name, args, o)) });
       }
     }
     throw new LlmError('Der Coach hat zu lange gerechnet. Frag bitte nochmal.', 'rounds');
@@ -138,9 +206,9 @@
     const cfg = load();
     if (!cfg.apiKey) return null;
     return async (prompt, o = {}) => {
-      const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, o.tools || [], o.signal);
-      if (o.onText) o.onText({ text });
-      return { text };
+      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, toolMs: 0 } };
+      const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, o.tools || [], opt);
+      return { text, stats: opt.stats, model: cfg.model };
     };
   }
 
