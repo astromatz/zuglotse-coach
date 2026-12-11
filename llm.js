@@ -9,6 +9,9 @@
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', openai: 'gpt-4.1-mini' };
   const FALLBACK_GEMINI = 'gemini-flash-lite-latest';   // Ersatz, wenn das Hauptmodell überlastet ist
   const RETRY_WAITS = [1200, 3000];                     // Pausen vor neuen Versuchen bei Überlastung
+  const FIRST_MS = 12000;                               // so lange höchstens auf die erste Ausgabe warten
+  const STICKY_MS = 5 * 60000;                          // nach einem Ausweichen so lange gleich das Ersatzmodell nehmen
+  const BUSY_KEY = 'zlc_busy';
   const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
   const OPENAI = 'https://api.openai.com/v1';
   const MAX_ROUNDS = 2;          // höchstens so viele Werkzeug-Runden pro Frage, danach muss der Coach antworten
@@ -91,6 +94,20 @@
         try { await pause(RETRY_WAITS[i], o.signal) } finally { o.stats.retryMs += performance.now() - p0 }
       }
     }
+  }
+  /* Wartezeit bis zur ersten Ausgabe begrenzen: kommt nach FIRST_MS nichts, gilt das Modell als überlastet. */
+  function firstGuard(provider, o) {
+    const ctl = new AbortController();
+    let slow = false;
+    const stop = () => ctl.abort();
+    if (o.signal) { if (o.signal.aborted) ctl.abort(); else o.signal.addEventListener('abort', stop, { once: true }) }
+    const t = setTimeout(() => { slow = true; ctl.abort() }, FIRST_MS);
+    return {
+      o: { ...o, signal: ctl.signal },
+      hit: () => clearTimeout(t),
+      end: () => { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', stop) },
+      map: e => slow && !(o.signal && o.signal.aborted) ? new LlmError(`${LABEL[provider]} antwortet gerade sehr langsam. Frag bitte gleich nochmal.`, 'busy') : e
+    };
   }
   /* Liest die Antwort; bricht der Datenstrom ab, kommt eine verständliche Meldung statt einer Browser-Fehlermeldung. */
   async function consume(provider, conn, outer, fn) {
@@ -179,25 +196,30 @@
       }
       const t0 = performance.now(), r0 = o.stats.retryMs;   // Wiederholungszeit getrennt zählen
       let conn;
+      const fg = firstGuard('gemini', o);
       try {
         conn = await openRetry('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
-          { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, o);
-      } catch (e) {
+          { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, fg.o);
+      } catch (e0) {
+        fg.end();
+        const e = fg.map(e0);
         if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) { ti++; write(thinkKey(cfg.model), ti); round--; continue }
         throw e;
       }
       const parts = [];
       let text = '', first = 0;
       try {
-        await consume('gemini', conn, o.signal, res => sse(res, ev => {
-          if (!first) first = performance.now();
+        await consume('gemini', conn, fg.o.signal, res => sse(res, ev => {
+          if (!first) { first = performance.now(); fg.hit() }
           const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
           for (const p of ps) {
             parts.push(p);
             if (p.text && !p.thought) { text += p.text; if (o.onText) o.onText({ text }) }
           }
         }));
-      } finally { const rr = o.stats.retryMs - r0; o.stats.llmMs += performance.now() - t0 - rr; o.stats.waitMs += (first || performance.now()) - t0 - rr; o.stats.rounds++ }
+      } catch (e) { throw fg.map(e) } finally {
+        fg.end();
+        o.stats.think = THINK[ti] ? (THINK[ti].thinkingLevel || 'Budget ' + THINK[ti].thinkingBudget) : 'Standard'; const rr = o.stats.retryMs - r0; o.stats.llmMs += performance.now() - t0 - rr; o.stats.waitMs += (first || performance.now()) - t0 - rr; o.stats.rounds++ }
       const calls = parts.filter(p => p.functionCall);
       if (!calls.length || last) {
         text = text.trim();
@@ -221,13 +243,17 @@
       if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = 'low';
       if (defs.length) { body.tools = defs; if (last) body.tool_choice = 'none' }
       const t0 = performance.now(), r0 = o.stats.retryMs;
-      const conn = await openRetry('openai', `${OPENAI}/chat/completions`,
-        { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o);
+      const fg = firstGuard('openai', o);
+      let conn;
+      try {
+        conn = await openRetry('openai', `${OPENAI}/chat/completions`,
+          { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, fg.o);
+      } catch (e) { fg.end(); throw fg.map(e) }
       let text = '', first = 0;
       const calls = [];
       try {
-        await consume('openai', conn, o.signal, res => sse(res, ev => {
-          if (!first) first = performance.now();
+        await consume('openai', conn, fg.o.signal, res => sse(res, ev => {
+          if (!first) { first = performance.now(); fg.hit() }
           const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
           if (!d) return;
           if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
@@ -238,7 +264,9 @@
             if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
           }
         }));
-      } finally { const rr = o.stats.retryMs - r0; o.stats.llmMs += performance.now() - t0 - rr; o.stats.waitMs += (first || performance.now()) - t0 - rr; o.stats.rounds++ }
+      } catch (e) { throw fg.map(e) } finally {
+        fg.end();
+        o.stats.think = body.reasoning_effort || ''; const rr = o.stats.retryMs - r0; o.stats.llmMs += performance.now() - t0 - rr; o.stats.waitMs += (first || performance.now()) - t0 - rr; o.stats.rounds++ }
       const tc = calls.filter(Boolean);
       if (!tc.length || last) {
         text = text.trim();
@@ -260,15 +288,21 @@
     const cfg = load();
     if (!cfg.apiKey) return null;
     return async (prompt, o = {}) => {
-      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, retries: 0, retryMs: 0 } };
+      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, retries: 0, retryMs: 0, think: '' } };
       const run = cfg.provider === 'gemini' ? gemini : openai;
+      const viaFallback = async label => ({ text: await run({ ...cfg, model: cfg.fallback }, prompt, o.tools || [], opt), stats: opt.stats, model: `${cfg.fallback} (${label})` });
+      const busy = read(BUSY_KEY) || {};
+      if (cfg.fallback && busy.model === cfg.model && busy.until > Date.now()) return viaFallback(`statt ${cfg.model}, das gerade überlastet ist`);
       try { return { text: await run(cfg, prompt, o.tools || [], opt), stats: opt.stats, model: cfg.model } }
       catch (e) {
         if (e.code !== 'busy' || !cfg.fallback || (o.signal && o.signal.aborted)) throw e;
-        if (o.onStatus) try { o.onStatus(`weiche auf ${cfg.fallback} aus …`) } catch {}
+        if (o.onStatus) try { o.onStatus(`${LABEL[cfg.provider]} antwortet nicht, frage ${cfg.fallback} …`) } catch {}
         // Ersatzmodell nur einmal versuchen; scheitert es, zählt die ursprüngliche Meldung
-        try { return { text: await run({ ...cfg, model: cfg.fallback }, prompt, o.tools || [], opt), stats: opt.stats, model: cfg.fallback } }
-        catch (e2) { if (o.signal && o.signal.aborted) throw e2; throw e }
+        try {
+          const r = await viaFallback(`Ersatz für ${cfg.model}`);
+          write(BUSY_KEY, { model: cfg.model, until: Date.now() + STICKY_MS });
+          return r;
+        } catch (e2) { if (o.signal && o.signal.aborted) throw e2; throw e }
       }
     };
   }
