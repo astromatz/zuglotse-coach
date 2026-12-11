@@ -115,7 +115,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 @media (max-width:420px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js?v=7"></script>
+<script src="llm.js?v=8"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -490,12 +490,20 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}`;
  try{const TL={analyse_moves:a=>`prüfe ${mvList(a.moves).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
   const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onStatus:t=>{if(!got){m.status=t;upd(m)}},onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
-  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · erstes Wort nach ${f(tFirst)} · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} in ${st.rounds} Runde${st.rounds===1?'':'n'}, davon Warten ${f(st.waitMs)}${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} ${st.retryMs>50?` · Überlastung: ${f(st.retryMs)} gewartet${st.retries?`, ${st.retries} Wiederholung${st.retries===1?'':'en'}`:''}`:''} · ${r.model}${st.think?` · Denkstufe ${st.think}`:''}`}
+  const st=r.stats;if(st)m.timing=timing(st,performance.now()-t0,tFirst,tPre,r.model)}
  catch(e){if(my.signal.aborted)m.text=(got?m.text:'')+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
+  if(e&&e.stats)m.timing=timing(e.stats,performance.now()-t0,tFirst,tPre,'');
   if(got)m.text+=`\n\n(${msg})`;else{let h='';if(!m.eng)try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
  if(!String(m.text).replace(' …(abgebrochen)','').trim()&&m.fb&&!m.eng)m.text=m.fb;
  m.pending=false;asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
+const fs_=x=>(x/1000).toFixed(1).replace('.',',')+' s';
+function timing(st,total,tFirst,tPre,model){const pl=(n,a,b)=>n===1?a:b;
+ return`⏱ ${fs_(total)} gesamt${tFirst?` · erstes Wort nach ${fs_(tFirst)}`:''} · Engine vorab ${fs_(tPre)}`+
+  (st.rounds?` · Warteschlange ${fs_(Math.max(0,st.waitMs-st.thinkMs))} · Denken ${fs_(st.thinkMs)} · Schreiben ${fs_(st.writeMs)}`:'')+
+  (st.rounds>1&&!(st.attempts&&st.attempts.length)?` · ${st.rounds} Runden`:'')+(st.tools?` · ${st.tools} ${pl(st.tools,'Werkzeug','Werkzeuge')} ${fs_(st.toolMs)}`:'')+
+  (st.retryMs>50?` · Überlastung: ${fs_(st.retryMs)} gewartet${st.retries?`, ${st.retries} ${pl(st.retries,'Wiederholung','Wiederholungen')}`:''}`:'')+
+  (st.attempts&&st.attempts.length?` · Versuche: ${st.attempts.join(', ')}`:'')+(model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
 async function engineHint(kind){if(mode!=='game')return'';const a=anaNow(g.fen()),r=lastRec();
  if(kind==='threat')return threatText();
  if(kind==='best'&&a&&a.cands[0]&&g.turn()===S.color)return`Bester Zug ist **${a.cands[0].san}** (Folge: ${a.cands[0].line.slice(0,5).join(' ')}).`;
