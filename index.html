@@ -115,7 +115,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 @media (max-width:420px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js"></script>
+<script src="llm.js?v=7"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -563,10 +563,10 @@ function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const 
  $('keyNote').innerHTML=act?`Aktiv: ${ZLLM.LABEL[c.provider]} · Modell ${esc(c.model)}. Der Schlüssel bleibt in diesem Browser und gilt auch für Zuglotse. Setz beim Anbieter ein Ausgabenlimit.`
   :`Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat. Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`;
  const row=$('modelRow');row.hidden=!act;if(!act)return;
- const fill=c=>{const sel=$('modelSel');sel.textContent='';const list=c.choices.length?c.choices:[c.model];
+ const fill=c=>{const sel=$('modelSel');sel.textContent='';const ch=Array.isArray(c.choices)?c.choices:[];const list=ch.length?ch:[c.model];
   for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen)':n===ZLLM.LITE_GEMINI?' (schnell, ungenauer)':/-pro/.test(n)?' (gründlich, langsamer)':'');sel.appendChild(op)}
   sel.value=c.model;$('keyNote').insertAdjacentText('beforeend',c.fallback?` Ersatz bei Überlastung: ${c.fallback}.`:'')};
- if(c.choices.length)fill(c);else ZLLM.ensureChoices().then(fill).catch(()=>fill(c))}
+ if(Array.isArray(c.choices)&&c.choices.length)fill(c);else if(ZLLM.ensureChoices)ZLLM.ensureChoices().then(fill).catch(()=>fill(c));else fill(c)}
 $('modelSel').onchange=()=>{ZLLM.setModel($('modelSel').value);sample=ZLLM.makeSample();syncKey();sys(`Coach-Modell: ${$('modelSel').value}.`)};
 $('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;syncKey()});
 $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNote').textContent='Bitte zuerst einen Schlüssel eintragen.';return}
