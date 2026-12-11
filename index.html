@@ -488,12 +488,18 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted){m.status='Coach denkt nach …';upd(m)}
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}`;
  try{const TL={analyse_moves:a=>`prüfe ${mvList(a.moves).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
-  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
-  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · erstes Wort nach ${f(tFirst)} · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} in ${st.rounds} Runde${st.rounds===1?'':'n'}, davon Warten ${f(st.waitMs)}${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} · ${r.model}`}
- catch(e){const c=e&&e.code;if(my.signal.aborted)m.text=((e&&e.text)||(got?m.text:''))+' …(abgebrochen)';else if(!o.msg||got)m.text=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';else if(c==='auth')sys(e.message)}
- if((!got||!String(m.text).replace(' …(abgebrochen)','').trim())&&m.fb)m.text=m.eng?'':m.fb;
+  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onStatus:t=>{if(!got){m.status=t;upd(m)}},onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
+  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · erstes Wort nach ${f(tFirst)} · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} in ${st.rounds} Runde${st.rounds===1?'':'n'}, davon Warten ${f(st.waitMs)}${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} ${st.retries||st.retryMs>50?` · Überlastung: ${st.retries} Wiederholung${st.retries===1?'':'en'}, ${f(st.retryMs)}`:''} · ${r.model}`}
+ catch(e){if(my.signal.aborted)m.text=(got?m.text:'')+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
+  if(got)m.text+=`\n\n(${msg})`;else{let h='';if(!m.eng)try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
+ if(!String(m.text).replace(' …(abgebrochen)','').trim()&&m.fb&&!m.eng)m.text=m.fb;
  m.pending=false;asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
+async function engineHint(kind){if(mode!=='game')return'';const a=anaNow(g.fen()),r=lastRec();
+ if(kind==='threat')return threatText();
+ if(kind==='best'&&a&&a.cands[0]&&g.turn()===S.color)return`Bester Zug ist **${a.cands[0].san}** (Folge: ${a.cands[0].line.slice(0,5).join(' ')}).`;
+ if(kind==='last'&&r)return`Dein Zug ${r.san} war: **${CN[r.cls]}**.${r.cls==='best'||r.cls==='gut'?'':` Besser war ${r.best}.`}`;
+ return''}
 async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;return`${t.drohende_seite} droht vor allem **${t.drohungen[0].zug}** (Folge: ${t.drohungen[0].folge}).${t.gefaehrdet.length?' Achtung: '+t.gefaehrdet.join('; '):''}`}
 function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
  const fb=r.cls==='chance'?`Hier war ein **Matt in ${r.mate}** möglich, es beginnt mit **${r.best}**. Du stehst trotzdem weiter gut.`:`Nach ${r.san} hat dein Gegner **${r.reply}** (Folge: ${r.replyLine}). Besser war **${r.best}**.`;
@@ -558,7 +564,7 @@ function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const 
 $('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;syncKey()});
 $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNote').textContent='Bitte zuerst einen Schlüssel eintragen.';return}
  const b=$('bKey');b.disabled=true;$('keyNote').textContent='Prüfe den Schlüssel …';
- try{const model=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,model);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
+ try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.fallback);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
  catch(e){$('keyNote').textContent=(e&&e.message)||'Der Schlüssel konnte nicht geprüft werden.'}finally{b.disabled=false}};
 $('bKeyDel').onclick=()=>{ZLLM.save(provDraft,'','');sample=null;coachUp='off';syncKey();sys('Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
 function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;
