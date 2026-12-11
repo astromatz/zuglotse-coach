@@ -68,6 +68,7 @@ svg.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .acts button{font-size:13.5px;padding:5px 10px;min-height:38px}
 .app.paused .chips{display:none}
+.msg .eng+.txt{margin-top:7px;padding-top:7px;border-top:1px solid var(--line)}
 .msg .st{color:var(--mute);font-size:13px;margin-left:8px}.msg .tm{display:block;color:var(--mute);font-size:11.5px;margin-top:4px;font-family:var(--mono)}
 .typing{display:inline-flex;gap:4px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--mute);animation:bl 1s infinite}.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes bl{50%{opacity:.25}}
@@ -302,7 +303,7 @@ async function playerMove(from,to,pr){const before=g.fen();const m=g.move({from,
  S.moves.push(m.from+m.to+(m.promotion||''));lastMv=m;sel=null;legal=[];arrows=[];const ply=S.moves.length-1;const my=gen;thinking=true;render();saveGame();
  let aB,aA;try{[aB,aA]=await Promise.all([ana(before),ana(g.fen())])}catch{thinking=false;if(my===gen){sys('Die Engine hat nicht geantwortet. Ich versuche es weiter.');engineMove()}return}
  if(my!==gen)return;let rec=classify(m,aB,aA,before);
- if(['patzer','fehler','chance'].includes(rec.cls))try{const[dB,dA]=await Promise.all([ana(before,{depth:16,time:4000}),ana(g.fen(),{depth:16,time:4000})]);if(my!==gen)return;rec=classify(m,dB,dA,before);aB=dB;aA=dA}catch{}
+ if(['patzer','fehler','chance'].includes(rec.cls))try{const[dB,dA]=await Promise.all([ana(before,{depth:14,time:2500}),ana(g.fen(),{depth:14,time:2500})]);if(my!==gen)return;rec=classify(m,dB,dA,before);aB=dB;aA=dA}catch{}
  if(my!==gen)return;rec.theme=themeOf(rec,m,aB,aA);S.recs[ply]=rec;thinking=false;
  S.log.push({ply,no:rec.no,san:rec.san,cls:rec.cls,drop:rec.drop,acc:Math.round(accOf(rec.drop)),theme:rec.theme,best:rec.best});
  if(['patzer','fehler','chance'].includes(rec.cls)){S.tries[ply]=(S.tries[ply]||0)+1;addPuzzle(rec)}saveGame();
@@ -425,16 +426,17 @@ function context(kind){const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=
  const f=focus();if(f)L.push(`Lernfokus des Schülers (häufigster Fehler zuletzt): ${f.label}. ${f.tip}`);
  if(S.paused!=null)L.push('Die Partie ist pausiert: Der Schüler entscheidet gerade, ob er seinen letzten Zug zurücknimmt.');
  return L.join('\n')}
-function transcript(){const tm=mode==='train';return S.chat.filter(m=>m.text&&!m.pending&&!!m.train===tm&&!m.text.startsWith('Hinweis: Der Coach')).slice(-6).map(m=>{let t=m.text;if(t.length>350)t=t.slice(0,350)+' …';return(m.who==='me'?'Schüler: ':m.who==='coach'?(m.kind==='mistake'?`Coach (Meldung zu ${m.label}): `:'Coach: '):'[App] ')+t}).join('\n')}
+function transcript(){const tm=mode==='train';return S.chat.filter(m=>(m.text||m.eng)&&!m.pending&&!!m.train===tm&&!String(m.text).startsWith('Hinweis: Der Coach')).slice(-6).map(m=>{let t=[m.eng,m.text].filter(Boolean).join(' ');if(t.length>350)t=t.slice(0,350)+' …';return(m.who==='me'?'Schüler: ':m.who==='coach'?(m.kind==='mistake'?`Coach (Meldung zu ${m.label}): `:'Coach: '):'[App] ')+t}).join('\n')}
 async function moveChecks(q){if(mode==='train'?g.turn()!==myColor():(S.over||S.paused!=null||g.turn()!==S.color))return'';const sqs=[...new Set(q.toLowerCase().match(/[a-h][1-8]/g)||[])];if(!sqs.length)return'';
  const fen=g.fen();const ms=g.moves({verbose:true}).filter(m=>sqs.includes(m.to)).slice(0,5);const out=[];
  for(const m of ms){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});let a;try{a=await ana(t.fen(),{depth:11,time:900,mpv:1})}catch{continue}const r0=a.cands[0];
   out.push(`${de(m.san)}: danach ${words(a.value,myColor())} (${fmtW(a.value)} aus Sicht von Weiß)${r0?'; stärkste Antwort: '+narrate(t.fen(),r0.pv,4):''}`)}
  return out.length?`Engine-Check aller Züge des Schülers auf die im Anliegen genannten Felder (${sqs.join(', ')}):\n`+out.join('\n'):''}
+const mvList=x=>(Array.isArray(x)?x:String(x??'').split(/[\s,;]+/)).map(v=>String(v).trim()).filter(v=>v&&!/^\d+\.+$/.test(v));
 const TOOLS=[
  {name:'analyse_moves',description:'Spielt eine Zugfolge (SAN, deutsch oder englisch, z. B. ["Lxf7+","Kxf7"]) und gibt die Engine-Bewertung, die besten Fortsetzungen mit Beschreibung, Material und angegriffene Figuren zurück. Start ist die aktuelle Stellung, oder mit ab="vor_letztem_zug" die Stellung vor dem letzten Zug des Schülers (um Alternativen zu seinem Zug zu prüfen). Leere Liste: Startstellung genauer analysieren.',
   inputSchema:{type:'object',properties:{moves:{type:'array',items:{type:'string'}},ab:{type:'string',enum:['aktuell','vor_letztem_zug']}},required:['moves']},
-  async execute({moves,ab}){const lr=lastRec();const t=new Chess(ab==='vor_letztem_zug'&&lr&&lr.fenB?lr.fenB:g.fen());const played=[];for(const mv of(moves||[]).slice(0,10)){const r=t.move(en(mv),{sloppy:true});if(!r){const why=illegalWhy(t);throw Error(`Der Zug ${mv} ist nach ${played.join(' ')||'der aktuellen Stellung'} nicht legal${why?'. Grund: '+why:''}. Legale Züge: ${t.moves().map(de).join(', ')}`)}played.push(de(r.san))}
+  async execute({moves,ab}){const lr=lastRec();const t=new Chess(ab==='vor_letztem_zug'&&lr&&lr.fenB?lr.fenB:g.fen());const played=[];for(const mv of mvList(moves).slice(0,10)){const r=t.move(en(mv),{sloppy:true});if(!r){const why=illegalWhy(t);throw Error(`Der Zug ${mv} ist nach ${played.join(' ')||'der aktuellen Stellung'} nicht legal${why?'. Grund: '+why:''}. Legale Züge: ${t.moves().map(de).join(', ')}`)}played.push(de(r.san))}
    const a=await ana(t.fen(),{depth:12,time:1200});const m=material(t.fen());
    return{gespielt:played.join(' ')||'(keine)',fen:t.fen(),am_zug:colorName(t.turn()),bewertung_weiss:fmtW(a.value),partie_vorbei:t.game_over()?(t.in_checkmate()?'Matt':'Remis'):null,beste_fortsetzungen:a.cands.slice(0,3).map(c=>({zug:c.san,bewertung_weiss:fmtW(c.v),folge:narrate(t.fen(),c.pv,5)})),material:`Weiß ${m.w}, Schwarz ${m.b}`,gefaehrdet:hanging(t.fen()),fesselungen:pins(t.fen()).map(p=>p.text)}}},
  {name:'opponent_threats',description:'Zeigt, was die Seite, die gerade NICHT am Zug ist, spielen würde, wenn sie jetzt noch einmal ziehen dürfte – also ihre Drohungen.',
@@ -455,7 +457,8 @@ function scrollChat(){const box=$('msgs');const last=box.lastElementChild;if(!la
 function renderChat(){const box=$('msgs');box.textContent='';for(const m of S.chat)box.appendChild(msgEl(m));scrollChat()}
 function msgEl(m){const d=document.createElement('div');d.className='msg '+m.who;d.dataset.id=m.id;
  if(m.who==='coach'&&m.kind==='mistake'){const b=document.createElement('span');b.className='badge '+m.cls;b.textContent=`${CN[m.cls]}: ${m.label}`;d.appendChild(b)}
- const t=document.createElement('div');t.className='txt';if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=md(m.text);d.appendChild(t);
+ const t=document.createElement('div');t.className='txt';if(m.eng){const e=document.createElement('div');e.className='eng';e.innerHTML=md(m.eng);d.appendChild(e)}
+ if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=md(m.text);if(m.text||m.pending)d.appendChild(t);
  if(set.times&&m.timing&&!m.pending){const s=document.createElement('span');s.className='tm';s.textContent=m.timing;d.appendChild(s)}
  if(m.acts&&!m.used){const a=document.createElement('div');a.className='acts';for(const[k,l,c]of m.acts){const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.onclick=()=>{m.used=true;tact(k)};a.appendChild(b)}d.appendChild(a)}
  if(mode==='game'&&m.kind==='mistake'&&S.paused===m.ply&&S.chat.filter(x=>x.kind==='mistake'&&x.ply===m.ply).at(-1)===m){const a=document.createElement('div');a.className='acts';
@@ -482,13 +485,13 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  try{await Promise.race([ana(g.fen()),sleep(5000)])}catch{}
  let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
  if(o.kind==='threat'&&mode==='game')try{const t=await threats();checks='Drohungen der Gegenseite (schon von der Engine geprüft, opponent_threats ist dafür nicht nötig): '+JSON.stringify(t)}catch{}
- const tPre=performance.now()-t0;if(my.signal.aborted){m.pending=false;asking=null;syncSend();upd(m);return}m.status='Coach denkt nach …';upd(m);
+ const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted){m.status='Coach denkt nach …';upd(m)}
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}`;
- try{const TL={analyse_moves:a=>`prüfe ${(a.moves||[]).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
-  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
-  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} (${st.rounds} Runde${st.rounds===1?'':'n'})${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} · ${r.model}`}
+ try{const TL={analyse_moves:a=>`prüfe ${mvList(a.moves).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
+  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
+  const st=r.stats,f=x=>(x/1000).toFixed(1).replace('.',',')+' s';if(st)m.timing=`⏱ ${f(performance.now()-t0)} gesamt · erstes Wort nach ${f(tFirst)} · Engine vorab ${f(tPre)} · KI ${f(st.llmMs)} in ${st.rounds} Runde${st.rounds===1?'':'n'}, davon Warten ${f(st.waitMs)}${st.tools?` · ${st.tools} Werkzeug${st.tools===1?'':'e'} ${f(st.toolMs)}`:''} · ${r.model}`}
  catch(e){const c=e&&e.code;if(my.signal.aborted)m.text=((e&&e.text)||(got?m.text:''))+' …(abgebrochen)';else if(!o.msg||got)m.text=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';else if(c==='auth')sys(e.message)}
- if((!got||!String(m.text).replace(' …(abgebrochen)','').trim())&&m.fb)m.text=m.fb;
+ if((!got||!String(m.text).replace(' …(abgebrochen)','').trim())&&m.fb)m.text=m.eng?'':m.fb;
  m.pending=false;asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
 async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;return`${t.drohende_seite} droht vor allem **${t.drohungen[0].zug}** (Folge: ${t.drohungen[0].folge}).${t.gefaehrdet.length?' Achtung: '+t.gefaehrdet.join('; '):''}`}
@@ -502,8 +505,9 @@ function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
  const q=`[Automatische Meldung der App] Der Schüler hat gerade ${r.no} ${r.san} gespielt. ${what}${r.theme?` Fehlerart: ${THEMES[r.theme][0]}.`:''}
 Besser war ${r.best} (danach: ${words(r.before,S.color)}). Folge: ${r.bestNarr}
 Stärkste Antwort des Gegners auf ${r.san} (er hat noch NICHT gezogen; danach: ${words(r.after,S.color)}): ${r.replyNarr}${again}
-${n>1?'':`Erkläre in 2–4 Sätzen, was an ${r.san} das Problem ist und welche Idee hinter ${r.best} steckt. `}Stütze dich nur auf diese Folgen, die Stellungsangaben und Züge, die du mit analyse_moves geprüft hast (Alternativen zum Zug des Schülers: ab="vor_letztem_zug").`;
- m.text='';ask(q,{silent:true,msg:m,kind:'mistake'})}
+${n>1?'':`Erkläre in 2–4 Sätzen, was an ${r.san} das Problem ist und welche Idee hinter ${r.best} steckt. `}Stütze dich nur auf diese Folgen, die Stellungsangaben und Züge, die du mit analyse_moves geprüft hast (Alternativen zum Zug des Schülers: ab="vor_letztem_zug").
+Der Schüler sieht direkt über deiner Antwort schon diesen Hinweis der App: „${fb.replace(/\*\*/g,'')}“. Wiederhole ihn nicht, erkläre das Warum.`;
+ m.eng=fb;m.text='';ask(q,{silent:true,msg:m,kind:'mistake'})}
 const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut oder schlecht daran, und was wäre besser gewesen?'],
  ['best','Bester Zug?','Was ist jetzt der beste Zug für mich, und warum? Erkläre die Idee dahinter.'],
  ['threat','Was droht?','Was droht mir gerade? Gibt es gefährdete Figuren oder Angriffe, auf die ich achten muss?'],

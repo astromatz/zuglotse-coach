@@ -9,7 +9,7 @@
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', openai: 'gpt-4.1-mini' };
   const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
   const OPENAI = 'https://api.openai.com/v1';
-  const MAX_ROUNDS = 6;          // höchstens so viele Werkzeug-Runden pro Frage
+  const MAX_ROUNDS = 2;          // höchstens so viele Werkzeug-Runden pro Frage, danach muss der Coach antworten
   const TIMEOUT = 60000;         // pro Anfrage an den Anbieter
 
   const read = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } };
@@ -35,11 +35,14 @@
 
   function link(outer, ms) {
     const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), ms);
+    const l = { signal: ctl.signal, timedOut: false };
+    const t = setTimeout(() => { l.timedOut = true; ctl.abort() }, ms);
     const stop = () => ctl.abort();
     if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener('abort', stop, { once: true }) }
-    return { signal: ctl.signal, done: () => { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) } };
+    l.done = () => { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) };
+    return l;
   }
+  const slow = p => new LlmError(`${LABEL[p]} hat zu lange gebraucht. Frag bitte nochmal.`, 'timeout');
   async function fail(res, provider) {
     let detail = '';
     try { const b = await res.json(); detail = (b && b.error && b.error.message) || '' } catch {}
@@ -55,13 +58,28 @@
     const l = link(outer, ms);
     let res;
     try { res = await fetch(url, { ...init, signal: l.signal }) }
-    catch (e) { l.done(); if (outer && outer.aborted) throw e; throw new LlmError(`${LABEL[provider]} hat nicht geantwortet. Prüfe Internetverbindung und Schlüssel.`, 'network') }
+    catch (e) {
+      l.done();
+      if (outer && outer.aborted) throw e;
+      if (l.timedOut) throw slow(provider);
+      throw new LlmError(`${LABEL[provider]} hat nicht geantwortet. Prüfe Internetverbindung und Schlüssel.`, 'network');
+    }
     if (!res.ok) { l.done(); await fail(res, provider) }
-    return { res, done: l.done };
+    return { res, done: l.done, link: l };
+  }
+  /* Liest die Antwort; bricht der Datenstrom ab, kommt eine verständliche Meldung statt einer Browser-Fehlermeldung. */
+  async function consume(provider, conn, outer, fn) {
+    try { return await fn(conn.res) }
+    catch (e) {
+      if (outer && outer.aborted) throw e;
+      if (conn.link.timedOut) throw slow(provider);
+      if (e instanceof LlmError) throw e;
+      throw new LlmError(`Die Verbindung zu ${LABEL[provider]} ist abgebrochen. Frag bitte nochmal.`, 'network');
+    } finally { conn.done() }
   }
   async function call(provider, url, init, outer) {
-    const { res, done } = await open(provider, url, init, outer, TIMEOUT);
-    try { return await res.json() } finally { done() }
+    const conn = await open(provider, url, init, outer, TIMEOUT);
+    return consume(provider, conn, outer, res => res.json());
   }
   /* Liest eine Server-Sent-Events-Antwort und liefert jedes JSON-Ereignis. */
   async function sse(res, onEvent) {
@@ -110,7 +128,8 @@
   }
 
   /* Gemini denkt sonst vor jeder Antwort lange nach. Welche Einstellung das Modell kennt, hängt von der
-     Modellgeneration ab: der Reihe nach probieren und das Ergebnis pro Modell merken. */
+     Modellgeneration ab: der Reihe nach probieren und das Ergebnis pro Modell merken.
+     Keine eigene Temperatur: Gemini-3-Modelle arbeiten unterhalb des Standardwerts schlechter. */
   const THINK = [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];
   const thinkKey = m => 'zlc_think_' + m;
   async function gemini(cfg, prompt, tools, o) {
@@ -123,11 +142,16 @@
     const contents = [{ role: 'user', parts: [{ text: prompt }] }];
     let ti = Math.min(THINK.length - 1, Math.max(0, +(read(thinkKey(cfg.model)) || 0)));
     for (let round = 0; round <= MAX_ROUNDS; round++) {
-      const body = { contents, generationConfig: { temperature: 0.4 } };
+      const last = round === MAX_ROUNDS;
+      const body = { contents, generationConfig: {} };
       if (THINK[ti]) body.generationConfig.thinkingConfig = THINK[ti];
-      if (decl.length && round < MAX_ROUNDS) body.tools = [{ functionDeclarations: decl }];
-      let conn;
+      if (decl.length) {
+        body.tools = [{ functionDeclarations: decl }];
+        // letzte Runde: Werkzeuge bleiben bekannt (der Verlauf enthält Aufrufe), dürfen aber nicht mehr genutzt werden
+        if (last) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
+      }
       const t0 = performance.now();
+      let conn;
       try {
         conn = await open('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
           { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, o.signal, TIMEOUT);
@@ -136,20 +160,21 @@
         throw e;
       }
       const parts = [];
-      let text = '';
+      let text = '', first = 0;
       try {
-        await sse(conn.res, ev => {
+        await consume('gemini', conn, o.signal, res => sse(res, ev => {
+          if (!first) first = performance.now();
           const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
           for (const p of ps) {
             parts.push(p);
             if (p.text && !p.thought) { text += p.text; if (o.onText) o.onText({ text }) }
           }
-        });
-      } finally { conn.done(); o.stats.llmMs += performance.now() - t0; o.stats.rounds++ }
+        }));
+      } finally { o.stats.llmMs += performance.now() - t0; o.stats.waitMs += (first || performance.now()) - t0; o.stats.rounds++ }
       const calls = parts.filter(p => p.functionCall);
-      if (!calls.length) {
+      if (!calls.length || last) {
         text = text.trim();
-        if (!text) throw new LlmError('Gemini hat keine Antwort geliefert. Möglicherweise wurde die Anfrage gefiltert.', 'empty');
+        if (!text) throw new LlmError(last && calls.length ? 'Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.' : 'Gemini hat keine Antwort geliefert. Möglicherweise wurde die Anfrage gefiltert.', 'empty');
         return text;
       }
       contents.push({ role: 'model', parts });   // unverändert zurückgeben (enthält ggf. Denk-Signaturen)
@@ -157,23 +182,25 @@
       for (const c of calls) out.push({ functionResponse: { name: c.functionCall.name, response: { result: await runTool(tools, c.functionCall.name, c.functionCall.args, o) } } });
       contents.push({ role: 'user', parts: out });
     }
-    throw new LlmError('Der Coach hat zu lange gerechnet. Frag bitte nochmal.', 'rounds');
+    throw new LlmError('Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.', 'rounds');
   }
 
   async function openai(cfg, prompt, tools, o) {
     const defs = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema || { type: 'object', properties: {} } } }));
     const messages = [{ role: 'user', content: prompt }];
     for (let round = 0; round <= MAX_ROUNDS; round++) {
+      const last = round === MAX_ROUNDS;
       const body = { model: cfg.model, messages, stream: true };
       if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = 'low';
-      if (defs.length && round < MAX_ROUNDS) body.tools = defs;
+      if (defs.length) { body.tools = defs; if (last) body.tool_choice = 'none' }
       const t0 = performance.now();
       const conn = await open('openai', `${OPENAI}/chat/completions`,
         { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, TIMEOUT);
-      let text = '';
+      let text = '', first = 0;
       const calls = [];
       try {
-        await sse(conn.res, ev => {
+        await consume('openai', conn, o.signal, res => sse(res, ev => {
+          if (!first) first = performance.now();
           const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
           if (!d) return;
           if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
@@ -183,12 +210,12 @@
             if (tc.function && tc.function.name) c.function.name += tc.function.name;
             if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
           }
-        });
-      } finally { conn.done(); o.stats.llmMs += performance.now() - t0; o.stats.rounds++ }
+        }));
+      } finally { o.stats.llmMs += performance.now() - t0; o.stats.waitMs += (first || performance.now()) - t0; o.stats.rounds++ }
       const tc = calls.filter(Boolean);
-      if (!tc.length) {
+      if (!tc.length || last) {
         text = text.trim();
-        if (!text) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
+        if (!text) throw new LlmError(last && tc.length ? 'Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.' : 'OpenAI hat keine Antwort geliefert.', 'empty');
         return text;
       }
       messages.push({ role: 'assistant', content: text || null, tool_calls: tc });
@@ -198,7 +225,7 @@
         messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(await runTool(tools, c.function.name, args, o)) });
       }
     }
-    throw new LlmError('Der Coach hat zu lange gerechnet. Frag bitte nochmal.', 'rounds');
+    throw new LlmError('Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.', 'rounds');
   }
 
   /* Gleiche Form wie zuvor die Claude-Schnittstelle: sample(prompt, {signal, tools, onText}) -> {text} */
@@ -206,7 +233,7 @@
     const cfg = load();
     if (!cfg.apiKey) return null;
     return async (prompt, o = {}) => {
-      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, toolMs: 0 } };
+      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0 } };
       const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, o.tools || [], opt);
       return { text, stats: opt.stats, model: cfg.model };
     };
