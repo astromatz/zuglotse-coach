@@ -7,7 +7,7 @@
   const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI' };
   const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys' };
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', openai: 'gpt-4.1-mini' };
-  const FALLBACK_GEMINI = 'gemini-flash-lite-latest';   // Ersatz, wenn das Hauptmodell überlastet ist
+  const LITE_GEMINI = 'gemini-flash-lite-latest';       // nur als letzter Ersatz: schnell, liest Stellungen aber unzuverlässig
   const RETRY_WAITS = [1200, 3000];                     // Pausen vor neuen Versuchen bei Überlastung
   const FIRST_MS = 12000;                               // so lange höchstens auf die erste Ausgabe warten
   const STICKY_MS = 5 * 60000;                          // nach einem Ausweichen so lange gleich das Ersatzmodell nehmen
@@ -27,15 +27,56 @@
     const c = read(COACH_STORE) || {};
     const same = c.provider === provider;
     const model = same && typeof c.model === 'string' && c.model ? c.model : DEFAULT_MODEL[provider];
-    const fallback = provider === 'gemini' ? (same && typeof c.fallback === 'string' ? c.fallback : FALLBACK_GEMINI) : '';
-    return { provider, apiKey, model, fallback: fallback !== model ? fallback : '' };
+    const fallback = same && typeof c.fallback === 'string' ? c.fallback : '';
+    const choices = same && Array.isArray(c.choices) ? c.choices : [];
+    return { provider, apiKey, model, fallback: fallback !== model ? fallback : '', choices };
   }
-  function save(provider, apiKey, model, fallback) {
+  function save(provider, apiKey, model, fallback, choices) {
     const old = read(KEY_STORE) || {};
     if (!apiKey) { write(KEY_STORE, null); write(COACH_STORE, null); return }
     // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt
     write(KEY_STORE, { provider, apiKey, model: old.provider === provider && typeof old.model === 'string' ? old.model : '' });
-    write(COACH_STORE, { provider, model, fallback: fallback || '' });
+    write(COACH_STORE, { provider, model, fallback: fallback || '', choices: choices || [] });
+  }
+  /* Modell von Hand wählen (Einstellungen). Das Ersatzmodell wird passend neu bestimmt. */
+  function setModel(model) {
+    const c = load();
+    if (!c.apiKey) return;
+    write(COACH_STORE, { provider: c.provider, model, fallback: pickFallback(c.provider, c.choices, model), choices: c.choices });
+    write(BUSY_KEY, null);
+  }
+  /* Ersatz: neueste fest versionierte Flash-Variante, die nicht das Hauptmodell ist; Flash-Lite nur, wenn es nichts anderes gibt. */
+  function pickFallback(provider, names, model) {
+    if (provider !== 'gemini') return '';
+    const ver = n => parseFloat((n.match(/^gemini-([\d.]+)-/) || [])[1] || 0);
+    const fixed = names.filter(n => /^gemini-[\d.]+-flash$/.test(n) && n !== model).sort((a, b) => ver(b) - ver(a));
+    if (fixed[0]) return fixed[0];
+    const other = names.filter(n => /flash/.test(n) && !/lite|preview|exp/.test(n) && n !== model);
+    if (other[0]) return other[0];
+    return names.includes(LITE_GEMINI) && model !== LITE_GEMINI ? LITE_GEMINI : '';
+  }
+  /* Modelle, die für den Coach in Frage kommen (für die Auswahlliste). */
+  function usable(provider, names) {
+    if (provider === 'gemini') return names.filter(n => /^gemini-.*(flash|pro)/.test(n) && !/tts|image|audio|live|embedding|thinking-exp|computer|robotics/.test(n)).sort();
+    return names.filter(n => /^(gpt-4\.1|gpt-4o|gpt-5|o\d)/.test(n) && !/audio|realtime|search|transcribe|tts|image|codex|nano|chat-latest|\d{4}-\d\d-\d\d/.test(n)).sort();
+  }
+  async function listModels(provider, apiKey, signal) {
+    if (provider === 'gemini') {
+      const d = await call(provider, `${GEMINI}/models?pageSize=1000`, { headers: headers(provider, apiKey) }, signal);
+      return ((d && d.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
+    }
+    const d = await call(provider, `${OPENAI}/models`, { headers: headers(provider, apiKey) }, signal);
+    return ((d && d.data) || []).map(m => String(m.id));
+  }
+  /* Modellliste nachladen, wenn sie fehlt (Schlüssel wurde vor dieser Version eingetragen). */
+  async function ensureChoices(signal) {
+    const c = load();
+    if (!c.apiKey) return c;
+    if (c.choices.length) return c;
+    const names = await listModels(c.provider, c.apiKey, signal);
+    const choices = usable(c.provider, names);
+    write(COACH_STORE, { provider: c.provider, model: c.model, fallback: pickFallback(c.provider, names, c.model), choices });
+    return load();
   }
 
   class LlmError extends Error { constructor(msg, code) { super(msg); this.code = code } }
@@ -146,19 +187,20 @@
     : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
 
   /* Prüft den Schlüssel und wählt ein verfügbares Modell, das Werkzeuge gut nutzt. */
+  /* Prüft den Schlüssel und wählt Hauptmodell, Ersatzmodell und die Auswahlliste. */
   async function verify(provider, apiKey, signal) {
+    const names = await listModels(provider, apiKey, signal);
+    let model;
     if (provider === 'gemini') {
-      const d = await call(provider, `${GEMINI}/models?pageSize=1000`, { headers: headers(provider, apiKey) }, signal);
-      const names = ((d && d.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
-      const flash = names.filter(n => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => parseFloat(b.split('-')[1]) - parseFloat(a.split('-')[1]));
-      const model = names.includes(DEFAULT_MODEL.gemini) ? DEFAULT_MODEL.gemini : (flash[0] || names.find(n => n.includes('flash')) || DEFAULT_MODEL.gemini);
-      // Ersatz: Flash-Lite, sonst die neueste feste Flash-Version, die nicht das Hauptmodell ist
-      const fallback = names.includes(FALLBACK_GEMINI) ? FALLBACK_GEMINI : (flash.find(n => n !== model) || '');
-      return { model, fallback };
+      const ver = n => parseFloat((n.match(/^gemini-([\d.]+)-/) || [])[1] || 0);
+      const flash = names.filter(n => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => ver(b) - ver(a));
+      model = names.includes(DEFAULT_MODEL.gemini) ? DEFAULT_MODEL.gemini : (flash[0] || names.find(n => n.includes('flash')) || DEFAULT_MODEL.gemini);
+    } else {
+      model = ['gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o-mini'].find(id => names.includes(id)) || names.find(id => /^gpt-[\d.o]+-mini$/.test(id)) || DEFAULT_MODEL.openai;
     }
-    const d = await call(provider, `${OPENAI}/models`, { headers: headers(provider, apiKey) }, signal);
-    const ids = ((d && d.data) || []).map(m => String(m.id));
-    return { model: ['gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o-mini'].find(id => ids.includes(id)) || ids.find(id => /^gpt-[\d.o]+-mini$/.test(id)) || DEFAULT_MODEL.openai, fallback: '' };
+    const choices = usable(provider, names);
+    if (!choices.includes(model)) choices.unshift(model);
+    return { model, fallback: pickFallback(provider, names, model), choices };
   }
 
   async function runTool(tools, name, args, o) {
@@ -290,6 +332,10 @@
     return async (prompt, o = {}) => {
       const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, retries: 0, retryMs: 0, think: '' } };
       const run = cfg.provider === 'gemini' ? gemini : openai;
+      // alte Einträge (vor der Modellauswahl): Liste und Ersatz einmalig nachladen
+      if (cfg.provider === 'gemini' && (!cfg.choices.length || !cfg.fallback || cfg.fallback === LITE_GEMINI)) {
+        try { Object.assign(cfg, await ensureChoices(o.signal)) } catch {}
+      }
       const viaFallback = async label => ({ text: await run({ ...cfg, model: cfg.fallback }, prompt, o.tools || [], opt), stats: opt.stats, model: `${cfg.fallback} (${label})` });
       const busy = read(BUSY_KEY) || {};
       if (cfg.fallback && busy.model === cfg.model && busy.until > Date.now()) return viaFallback(`statt ${cfg.model}, das gerade überlastet ist`);
@@ -307,5 +353,5 @@
     };
   }
 
-  window.ZLLM = { load, save, verify, makeSample, LABEL, KEY_URL, DEFAULT_MODEL };
+  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI };
 })();

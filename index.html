@@ -92,7 +92,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .tog input{width:22px;height:22px;accent-color:var(--accent)}
 .sheet .row{display:flex;gap:8px;margin-top:18px}.sheet .row button{flex:1}
 .note{color:var(--mute);font-size:12.5px;margin:6px 0 0}.note a{color:var(--accent)}
-.keyrow{display:flex;gap:8px;margin-top:8px}.keyrow input{flex:1;font-size:16px;font-family:var(--mono);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:40px}
+.keyrow{display:flex;gap:8px;margin-top:8px}.keyrow select{flex:1;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);min-height:40px}.keyrow input{flex:1;font-size:16px;font-family:var(--mono);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:40px}
 @media (orientation:landscape) and (min-width:700px){
  .app{grid-template-columns:auto minmax(300px,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top top" "play coach"}
  .play{--bs:min(calc(100dvh - 125px),60vw);padding:0 16px 12px}
@@ -149,6 +149,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  <h3>KI-Coach (eigener Schlüssel)</h3>
  <div class="seg" id="segProv"><button data-p="gemini">Google Gemini</button><button data-p="openai">OpenAI</button></div>
  <div class="keyrow"><input id="apiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="API-Schlüssel"><button class="pri" id="bKey">Prüfen</button></div>
+ <div class="keyrow" id="modelRow" hidden><select id="modelSel" aria-label="KI-Modell"></select></div>
  <p class="note" id="keyNote"></p>
  <button class="linkbtn" id="bKeyDel" hidden>Schlüssel löschen</button>
  <div class="row"><button id="bClose">Schließen</button><button class="pri" id="bNew">Neue Partie starten</button></div>
@@ -560,11 +561,17 @@ function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const 
  [...$('segProv').children].forEach(b=>b.classList.toggle('on',b.dataset.p===provDraft));
  $('apiKey').value=act?c.apiKey:'';$('apiKey').placeholder=provDraft==='gemini'?'AIza…':'sk-…';$('bKeyDel').hidden=!c.apiKey;
  $('keyNote').innerHTML=act?`Aktiv: ${ZLLM.LABEL[c.provider]} · Modell ${esc(c.model)}. Der Schlüssel bleibt in diesem Browser und gilt auch für Zuglotse. Setz beim Anbieter ein Ausgabenlimit.`
-  :`Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat. Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`}
+  :`Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat. Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`;
+ const row=$('modelRow');row.hidden=!act;if(!act)return;
+ const fill=c=>{const sel=$('modelSel');sel.textContent='';const list=c.choices.length?c.choices:[c.model];
+  for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen)':n===ZLLM.LITE_GEMINI?' (schnell, ungenauer)':/-pro/.test(n)?' (gründlich, langsamer)':'');sel.appendChild(op)}
+  sel.value=c.model;$('keyNote').insertAdjacentText('beforeend',c.fallback?` Ersatz bei Überlastung: ${c.fallback}.`:'')};
+ if(c.choices.length)fill(c);else ZLLM.ensureChoices().then(fill).catch(()=>fill(c))}
+$('modelSel').onchange=()=>{ZLLM.setModel($('modelSel').value);sample=ZLLM.makeSample();syncKey();sys(`Coach-Modell: ${$('modelSel').value}.`)};
 $('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;syncKey()});
 $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNote').textContent='Bitte zuerst einen Schlüssel eintragen.';return}
  const b=$('bKey');b.disabled=true;$('keyNote').textContent='Prüfe den Schlüssel …';
- try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.fallback);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
+ try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.fallback,v.choices);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
  catch(e){$('keyNote').textContent=(e&&e.message)||'Der Schlüssel konnte nicht geprüft werden.'}finally{b.disabled=false}};
 $('bKeyDel').onclick=()=>{ZLLM.save(provDraft,'','');sample=null;coachUp='off';syncKey();sys('Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
 function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;
