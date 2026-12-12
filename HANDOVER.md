@@ -1,13 +1,13 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, 2. Sitzung: Variante A live, nächstes Thema GPT/Claude)
+# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Gemini, OpenAI und Claude live und von Mathias bestätigt)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
-Jeder Nutzer trägt **seinen eigenen API-Schlüssel** (Gemini oder OpenAI) ein und zahlt selbst (BYOK).
+Jeder Nutzer trägt **seinen eigenen API-Schlüssel** (Gemini, OpenAI oder Claude) ein und zahlt selbst (BYOK).
 Ergänzung zur Original-App `astromatz/zuglotse`, **ersetzt sie nicht**.
 
 - Repo: https://github.com/astromatz/zuglotse-coach (öffentlich, GPLv3 wegen Stockfish.js)
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, Root, kein Build)
-- main steht auf `fc05586` (`llm.js?v=10`, Variante A, PR astromatz/zuglotse-coach#1, von Mathias übernommen). Mathias am 12.12. nach dem Live-Test: „Die Antworten kommen jetzt blitzschnell!“ Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
+- main steht auf `9e38a31` (`llm.js?v=11`, Gemini/OpenAI/Claude, PR astromatz/zuglotse-coach#2 und #3, von Mathias übernommen). Mathias am 12.12.: „Die App funktioniert komplett inkl. API für gpt und Claude.“ Davor `fc05586` (Variante A, PR #1, „blitzschnell“). Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
 
 ## Arbeitsregeln mit Mathias
 - Deutsch. Kritischer Berater, kein Ja-Sager: unbequeme Wahrheit zuerst, kein Lob, Schlüsse mit [Wahrscheinlich], Lücken mit [Vermutung] markieren.
@@ -107,8 +107,16 @@ Optionen:
 - **OpenAI ist schon eingebaut** (Standard `gpt-4.1-mini`, Denkstufe `minimal` bei gpt-5, `low` bei o-Modellen), aber **nie mit echtem Schlüssel getestet**, Standardmodell ungemessen.
 - **Claude fehlt.** Browser-Zugriff geht direkt (Header `anthropic-dangerous-direct-browser-access: true`, CORS erlaubt).
 - **Falle gemeinsamer Speicher:** Die Original-Zuglotse (`lib/ai-providers.ts`, `app/_components/chess-app.tsx`) liest `zuglotse_ai_v1.provider` als „openai, sonst gemini“. Ein Claude-Schlüssel dort würde in Zuglotse als Gemini-Schlüssel an Google gehen. Claude-Schlüssel deshalb nur in einem Coach-eigenen Speicher ablegen.
-- **Umgesetzt auf Branch `claude/coach-gpt-claude` (Commit `44163e2`, `llm.js?v=11`), noch NICHT in main:** Claude als dritter Anbieter (Standard `claude-haiku-5-5`, Denken aus + Stufe low, Kette bei 400), Schlüssel je Anbieter in `zlc_keys` (Claude nie in `zuglotse_ai_v1`), Tipp auf Anbieter schaltet um, wenn dessen Schlüssel gespeichert ist. `zlc_ai` v3: `{provider, v, per:{<anbieter>:{model, choices}}}`. OpenAI: `reasoning_effort` none → minimal → low, je Modell gemerkt (`zlc_reason_<model>`). 34 Browserprüfungen grün (Anbieter simuliert). Ungetestet: echte Schlüssel OpenAI/Claude, Tempo, CORS live, Schlüssel-Link `platform.claude.com/settings/keys`.
+- **Umgesetzt und live (main `9e38a31`, `llm.js?v=11`, PR #2 und #3), von Mathias mit echten Schlüsseln bestätigt:** Claude als dritter Anbieter (Standard `claude-haiku-5-5`, Denken aus + Stufe low, Kette bei 400), Schlüssel je Anbieter in `zlc_keys` (Claude nie in `zuglotse_ai_v1`), Tipp auf Anbieter schaltet um, wenn dessen Schlüssel gespeichert ist. `zlc_ai` v3: `{provider, v, per:{<anbieter>:{model, choices}}}`. OpenAI: `reasoning_effort` none → minimal → low, je Modell gemerkt (`zlc_reason_<model>`). 34 Browserprüfungen grün (Anbieter simuliert). Dazu Hilfe „Wie komme ich an einen Schlüssel?“ in den Einstellungen (Commit `87c81cf`).
+- **3. Sitzung 12.12.:** Mathias meldet, OpenAI und Claude funktionieren live mit echten Schlüsseln (Anfrage, CORS, Antwort). Mathias: „Alle Anbieter antworten schnell.“ Zahlen (erstes Wort) für `gpt-4.1-mini` und `claude-haiku-5-5` liegen nicht vor; Schlüssel-Link nicht einzeln bestätigt. README-Satz „noch nicht mit echtem Schlüssel gemessen“ korrigiert auf Branch `claude/readme-gpt-claude` (Commits `91aae21` + Nachtrag), **noch NICHT in main**, wartet auf Mathias' Freigabe.
 - Lehre aus Gemini: Tempo hängt am Modell/Anbieter-Auslastung, nicht an unserem Code → jedes neue Standardmodell mit echtem Schlüssel messen (Formular `request_credential`, Schlüssel liegt dann als Netzwerk-Geheimnis in der Umgebung).
+
+## Nächste Schritte (3. Sitzung)
+1. **Mathias:** `claude/readme-gpt-claude` übernehmen (reine README-Änderung, kein Code).
+2. Optional, **Mathias:** Zeitzeile bei OpenAI und Claude einmal ablesen (erstes Wort), falls Zahlen in die README sollen. Gefühlt schnell ist bestätigt.
+3. **Mathias:** alte Branches löschen (alle außer `main` und `claude/handover` sind in main enthalten; Repo → Branches → Papierkorb).
+4. Offen aus früher: Knöpfe im Fehler-Training „Engine zuerst“; KI-Erklärung nur auf Klick („Warum?“) statt automatisch.
+5. Artefakt „Zuglotse Coach“ (claude.ai, Stand 11.12.) ist älter als das Repo – löschen oder als veraltet behandeln.
 
 ## Nächste Schritte der 1. Sitzung (erledigt bzw. überholt)
 1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
