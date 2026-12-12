@@ -20,7 +20,8 @@ Der Coach-Chat nutzt **Google Gemini** oder **OpenAI** mit dem eigenen API-Schl�
 * Der Schlüssel liegt nur im Browser (`localStorage`, Eintrag `zuglotse_ai_v1`) und geht direkt an den gewählten Anbieter, an keinen anderen Server.
 * Zuglotse und Zuglotse Coach liegen unter derselben Adresse `astromatz.github.io` und teilen sich deshalb den Schlüssel: Wer ihn in einer App einträgt, hat ihn in beiden. Das Modell wählt jede App für sich.
 * Empfehlung: beim Anbieter ein Ausgabenlimit setzen und den Schlüssel auf fremden Geräten wieder löschen.
-* Damit der Coach nichts erfindet, lässt er Züge über die lokale Engine prüfen (Werkzeuge `analyse_moves`, `opponent_threats`, `legal_moves`). Kleine Modelle halten sich daran weniger zuverlässig.
+* Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
+* Die kostenlose Stufe von Gemini begrenzt die Anfragen pro Minute und Tag. Wird das Limit erreicht, meldet der Coach es, die Engine-Antworten laufen weiter.
 
 ## Datenschutz
 
@@ -32,7 +33,7 @@ Reines HTML und JavaScript ohne Build-Schritt.
 
 ```text
 index.html           App (Brett, Partie, Coach, Training, Einstellungen)
-llm.js               Anbindung Gemini / OpenAI inkl. Werkzeug-Schleife
+llm.js               Anbindung Gemini / OpenAI (ein Aufruf pro Frage, ohne Werkzeuge)
 chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift

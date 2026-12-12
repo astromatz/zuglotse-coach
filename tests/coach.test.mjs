@@ -15,9 +15,9 @@ const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) f
 async function setup(browser, { key, gemini }) {
   const page = await browser.newPage();
   await page.route('https://fonts.googleapis.com/**', r => r.abort());
-  const prompts = [];
+  const prompts = [], urls = [];
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
-    prompts.push(r.request().postData() || '');
+    prompts.push(r.request().postData() || ''); urls.push(r.request().url());
     await gemini(r, prompts.length);
   });
   await page.addInitScript(({ key, MOVES }) => {
@@ -34,7 +34,7 @@ async function setup(browser, { key, gemini }) {
   await page.goto(URL);
   // warten, bis die Engine die Stellung kennt (Bewertung in der Kopfzeile)
   await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
-  return { page, prompts };
+  return { page, prompts, urls };
 }
 const chip = (page, label) => page.locator('#chips button', { hasText: label }).click();
 const lastCoach = page => page.locator('.msg.coach').last();
@@ -58,7 +58,7 @@ try {
   /* 2. Mit Schlüssel, langsame KI: Engine-Antwort sofort, Sekunden im Status, KI-Erklärung danach;
         ein zweiter Knopf wartet mit seiner Engine-Antwort nicht auf die erste KI-Antwort */
   {
-    const { page, prompts } = await setup(browser, {
+    const { page, prompts, urls } = await setup(browser, {
       key: true,
       gemini: async (r, n) => { await new Promise(res => setTimeout(res, n === 1 ? 6000 : 300)); await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body: sse(`Erklärung ${n}`) }) }
     });
@@ -76,6 +76,12 @@ try {
     ok(true, 'beide KI-Erklärungen sind angekommen, unter der jeweiligen Engine-Antwort');
     ok(prompts.length === 2, `genau ${prompts.length} Anfragen an Gemini (kein Ersatzmodell, keine Wiederholung)`);
     ok(prompts.every(p => p.includes('Der Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine')), 'KI bekommt die Engine-Antwort und soll sie nicht wiederholen');
+    const bodies = prompts.map(p => JSON.parse(p));
+    ok(bodies.every(b => !b.tools && !b.toolConfig), 'keine Werkzeuge in der Anfrage (ein Aufruf, KI formuliert nur)');
+    ok(bodies.every(b => b.generationConfig.thinkingConfig && b.generationConfig.thinkingConfig.thinkingLevel === 'minimal'), 'Denkstufe minimal');
+    ok(urls.every(u => u.includes('/models/gemini-flash-lite-latest:')), 'alter Standard gemini-flash-latest wird auf Flash-Lite umgestellt');
+    ok(prompts.every(p => !/Stellung \(FEN\)|analyse_moves/.test(p) && /schlägt|zieht nach/.test(p)), 'Prompt ohne FEN und Werkzeug-Hinweise, Folgen als Sätze');
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_ai')).v === 2), 'Umstellung ist gespeichert (zlc_ai.v = 2)');
     await page.close();
   }
 
