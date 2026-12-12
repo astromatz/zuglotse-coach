@@ -1,6 +1,6 @@
 /* Browser-Test für den Coach-Ablauf (Engine zuerst, KI danach; ein Versuch, 45-s-Grenze).
    Start im Repo-Ordner:  python3 -m http.server 8765   und dann:  node tests/coach.test.mjs
-   Gemini wird simuliert, es geht keine Anfrage an Google. */
+   Gemini, OpenAI und Claude werden simuliert, es geht keine Anfrage an die Anbieter. */
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -81,7 +81,7 @@ try {
     ok(bodies.every(b => b.generationConfig.thinkingConfig && b.generationConfig.thinkingConfig.thinkingLevel === 'minimal'), 'Denkstufe minimal');
     ok(urls.every(u => u.includes('/models/gemini-flash-lite-latest:')), 'alter Standard gemini-flash-latest wird auf Flash-Lite umgestellt');
     ok(prompts.every(p => !/Stellung \(FEN\)|analyse_moves/.test(p) && /schlägt|zieht nach/.test(p)), 'Prompt ohne FEN und Werkzeug-Hinweise, Folgen als Sätze');
-    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_ai')).v === 2), 'Umstellung ist gespeichert (zlc_ai.v = 2)');
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_ai')).v === 3), 'Umstellung ist gespeichert (zlc_ai.v = 3)');
     await page.close();
   }
 
@@ -123,6 +123,66 @@ try {
     await page.waitForFunction(() => window.res, null, { timeout: 5000 });
     const r = await page.evaluate(() => window.res);
     ok(/^timeout: .*45 s/.test(r), `nach 45 s: ${r}`);
+    await page.close();
+  }
+  /* 5. Claude und OpenAI (nur llm.js): Schlüssel je Anbieter, Zuglotse-Speicher bleibt unberührt, Denkstufen-Ketten */
+  {
+    const page = await browser.newPage();
+    const an = [], oa = [];
+    const anSse = t => [{ type: 'message_start', message: { usage: { input_tokens: 10 } } }, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } }, { type: 'message_stop' }]
+      .map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    await page.route('https://api.anthropic.com/**', async r => {
+      const u = r.request().url();
+      if (u.includes('/v1/models')) return r.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'claude-haiku-5-5' }, { id: 'claude-opus-5-5' }] }) });
+      const body = JSON.parse(r.request().postData()); an.push({ body, h: r.request().headers() });
+      if (body.model === 'claude-sonnet-5-5' && body.thinking && body.thinking.type === 'disabled')
+        return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'thinking.type: disabled is not supported for this model' } }) });
+      r.fulfill({ contentType: 'text/event-stream', body: anSse('Hallo von Claude') });
+    });
+    await page.route('https://api.openai.com/**', async r => {
+      const body = JSON.parse(r.request().postData()); oa.push(body);
+      if (body.reasoning_effort === 'none') return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { message: "Unsupported value: 'reasoning_effort' does not support 'none' with this model." } }) });
+      r.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hallo von GPT' } }] })}\n\ndata: [DONE]\n\n` });
+    });
+    await page.route('http://localhost:8765/leer.html', r => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><meta charset="utf-8"><title>leer</title>' }));
+    await page.goto('http://localhost:8765/leer.html');
+    await page.evaluate(() => {
+      localStorage.clear();
+      localStorage.setItem('zuglotse_ai_v1', JSON.stringify({ provider: 'gemini', apiKey: 'gem-key', model: 'gemini-flash-latest' }));
+      localStorage.setItem('zlc_ai', JSON.stringify({ provider: 'gemini', model: 'gemini-flash-lite-latest', choices: ['gemini-flash-lite-latest'], v: 2 }));
+    });
+    await page.addScriptTag({ url: '/llm.js?v=test5' });
+    const r1 = await page.evaluate(async () => {
+      const Z = window.ZLLM, before = Z.load();
+      const v = await Z.verify('anthropic', 'sk-ant-test'); Z.save('anthropic', 'sk-ant-test', v.model, v.choices);
+      const s = await Z.makeSample()('Hallo', {});
+      return { before, v, s, now: Z.load(), shared: JSON.parse(localStorage.getItem('zuglotse_ai_v1')) };
+    });
+    ok(r1.before.provider === 'gemini' && r1.before.model === 'gemini-flash-lite-latest' && r1.before.apiKey === 'gem-key', 'Übernahme aus v2: Gemini-Schlüssel und -Modell bleiben');
+    ok(r1.v.model === 'claude-haiku-5-5', `Claude-Standardmodell: ${r1.v.model}`);
+    ok(r1.s.text === 'Hallo von Claude' && r1.s.model === 'claude-haiku-5-5', `Claude antwortet: ${r1.s.text}`);
+    ok(r1.shared.provider === 'gemini' && r1.shared.apiKey === 'gem-key', 'Zuglotse-Speicher bleibt beim Gemini-Schlüssel (Claude-Schlüssel landet nicht dort)');
+    const h = an[0].h, b = an[0].body;
+    ok(h['x-api-key'] === 'sk-ant-test' && h['anthropic-dangerous-direct-browser-access'] === 'true' && /^\d{4}-\d\d-\d\d$/.test(h['anthropic-version'] || ''), 'Claude-Anfrage: Schlüssel, Browser-Freigabe, API-Version');
+    ok(b.stream === true && b.thinking && b.thinking.type === 'disabled' && b.output_config.effort === 'low' && !('temperature' in b) && !b.tools, 'Claude: Streaming, Denken aus, Stufe low, keine Werkzeuge');
+    ok(r1.s.stats.think === 'aus · low' && r1.s.stats.waitMs >= 0, `Claude-Zeitwerte: Denkstufe ${r1.s.stats.think}`);
+    // Sonnet 5.5 lehnt „Denken aus“ ab -> nächste Stufe, gemerkt
+    const r2 = await page.evaluate(async () => { window.ZLLM.setModel('claude-sonnet-5-5'); const s = await window.ZLLM.makeSample()('Hallo', {}); const s2 = await window.ZLLM.makeSample()('Hallo', {}); return [s.stats.think, s2.stats.think] });
+    const sonnet = an.filter(x => x.body.model === 'claude-sonnet-5-5');
+    ok(sonnet.length === 3 && !sonnet[1].body.thinking && sonnet[1].body.output_config.effort === 'low' && !sonnet[2].body.thinking, `Sonnet: 400 auf „aus“, dann nur Stufe low, beim nächsten Mal direkt (${r2.join(' / ')})`);
+    // Umschalten ohne neue Eingabe, OpenAI dazu, Löschen
+    const r3 = await page.evaluate(async () => {
+      const Z = window.ZLLM; const sw = Z.use('gemini'); const g = Z.load();
+      Z.save('openai', 'sk-oa', 'gpt-5.2-mini', ['gpt-5.2-mini']); const s = await Z.makeSample()('Hallo', {});
+      const shared = JSON.parse(localStorage.getItem('zuglotse_ai_v1'));
+      Z.save('openai', '', ''); const after = Z.load();
+      return { sw, g, s, shared, after, claudeKey: Z.keyFor('anthropic'), sharedAfter: localStorage.getItem('zuglotse_ai_v1') };
+    });
+    ok(r3.sw && r3.g.provider === 'gemini' && r3.g.apiKey === 'gem-key', 'Umschalten auf Gemini ohne neuen Schlüssel');
+    ok(r3.s.text === 'Hallo von GPT' && oa.length === 2 && oa[0].reasoning_effort === 'none' && oa[1].reasoning_effort === 'minimal', `OpenAI gpt-5.2-mini: none abgelehnt, dann minimal (${r3.s.stats.think})`);
+    ok(r3.shared.provider === 'openai' && r3.shared.apiKey === 'sk-oa', 'OpenAI-Schlüssel geht wie bisher auch an Zuglotse');
+    ok(r3.after.provider !== 'openai' && r3.after.apiKey && r3.claudeKey === 'sk-ant-test' && r3.sharedAfter === null, `OpenAI gelöscht: Coach nutzt ${r3.after.provider}, Claude-Schlüssel bleibt`);
     await page.close();
   }
 } finally { await browser.close() }
