@@ -90,7 +90,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .lvl b{color:var(--fg);font-size:15px}
 .tog{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:15px}
 .tog input{width:22px;height:22px;accent-color:var(--accent)}
-.sheet .row{display:flex;gap:8px;margin-top:18px}.sheet .row button{flex:1}
+.sheet .row{display:flex;gap:8px;margin-top:18px}.sheet .row button{flex:1}.sheet .row[hidden]{display:none}
 .note{color:var(--mute);font-size:12.5px;margin:6px 0 0}.note a{color:var(--accent)}
 .keyrow{display:flex;gap:8px;margin-top:8px}.keyrow select{flex:1;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);min-height:40px}.keyrow input{flex:1;font-size:16px;font-family:var(--mono);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:40px}
 @media (orientation:landscape) and (min-width:700px){
@@ -203,10 +203,9 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
   <div class="glist" id="ccList"></div>
  </div>
  <div id="impPGN" hidden>
-  <p class="note">Eine Partie im PGN-Format aus Chess.com, Lichess oder einer anderen Schach-App.</p>
+  <p class="note">Eine Partie im PGN-Format aus Chess.com, Lichess oder einer anderen Schach-App: <b>lange ins Feld tippen → Einfügen</b> (am Rechner Strg+V bzw. ⌘V). Die Analyse startet von selbst.</p>
   <textarea id="pgnIn" placeholder="[Event &quot;…&quot;] 1. e4 e5 2. Nf3 …" spellcheck="false" autocapitalize="none" aria-label="PGN der Partie"></textarea>
-  <button class="linkbtn" id="bPgnClr" hidden>Feld leeren</button>
-  <div class="row" style="margin-top:8px"><button id="bPaste">Aus Zwischenablage</button><button class="pri" id="bPgn">Analysieren</button></div>
+  <div class="row" id="pgnBtns" style="margin-top:8px" hidden><button id="bPgnClr">Feld leeren</button><button class="pri" id="bPgn">Analysieren</button></div>
   <div id="pgnSide" hidden><h3>Welche Farbe hattest du?</h3><div class="seg" id="segSide"><button data-c="w">Weiß</button><button data-c="b">Schwarz</button></div></div>
   <div class="note impnote" id="pgnNote"></div>
   <h3 id="pgnHd" hidden>Eingefügte Partien</h3>
@@ -817,7 +816,7 @@ function ccOpen(gm){const st=imp.games.find(x=>x.id===gm.url);if(st)return openR
  const col=meIs(gm.white.username,gm.black.username,set.cc)||'w',my=col==='w'?gm.white:gm.black,op=col==='w'?gm.black:gm.white;
  openReview({id:gm.url,src:'cc',url:gm.url,w:{n:gm.white.username,elo:hv(gm.white.rating)},b:{n:gm.black.username,elo:hv(gm.black.rating)},res:p.h.Result||'*',
   term:TERM[my.result==='win'?op.result:my.result]||'',date:(gm.end_time||0)*1000,tc:tcText(gm.time_control,gm.time_class),color:col,start:p.start,moves:p.moves,ev:null,acc:null})}
-function pgnClear(){$('pgnIn').value='';$('pgnSide').hidden=true;impNote('pgnNote','');$('bPgnClr').hidden=true}
+function pgnClear(){$('pgnIn').value='';$('pgnSide').hidden=true;impNote('pgnNote','');$('pgnBtns').hidden=true}
 function pgnGo(color){const p=parsePgn($('pgnIn').value);if(p.err){impNote('pgnNote',esc(p.err));return}
  const h=p.h,id=hv(h.Link)||(/^https?:\/\//.test(h.Site||'')?h.Site:'')||'pgn:'+hash((p.start||'')+p.moves.join(''));
  const st=imp.games.find(x=>x.id===id);if(st&&(!color||st.color===color)){pgnClear();return openReview(st)}
@@ -844,14 +843,10 @@ $('bImp').onclick=openImp;$('bImpClose').onclick=()=>{$('imp').hidden=true};$('i
 $('segImp').addEventListener('click',e=>{const b=e.target.closest('button');if(b)impTab(b.dataset.t)});
 $('bCC').onclick=ccLoad;$('ccUser').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ccLoad()}});
 $('bPgn').onclick=()=>pgnGo();$('segSide').addEventListener('click',e=>{const b=e.target.closest('button');if(b)pgnGo(b.dataset.c)});
-$('pgnIn').addEventListener('input',()=>{$('pgnSide').hidden=true;impNote('pgnNote','');$('bPgnClr').hidden=!$('pgnIn').value});
+$('pgnIn').addEventListener('input',()=>{$('pgnSide').hidden=true;impNote('pgnNote','');$('pgnBtns').hidden=!$('pgnIn').value.trim()});
 // Einfügen von Hand (lange tippen → Einfügen): gültige Partie startet ohne weiteren Tipp
 $('pgnIn').addEventListener('paste',()=>setTimeout(()=>{if(!parsePgn($('pgnIn').value).err)pgnGo()},0));
 $('bPgnClr').onclick=()=>{pgnClear();$('pgnIn').focus()};
-$('bPaste').onclick=async()=>{let t='';try{t=navigator.clipboard&&navigator.clipboard.readText?await navigator.clipboard.readText():''}catch{}
- if(!t.trim()){impNote('pgnNote','Das iPhone hat die Zwischenablage nicht freigegeben. Tippe noch einmal auf „Aus Zwischenablage“ und dann auf „Einfügen“, oder tippe lange ins Feld und wähle „Einfügen“ – die Analyse startet dann von selbst.');return}
- $('pgnIn').value=t;$('pgnSide').hidden=true;$('bPgnClr').hidden=false;pgnGo()};
-
 /* ---------- Einstellungen ---------- */
 function openSheet(){$('imp').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey()}
 let provDraft=null;
