@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse (Import Chess.com/PGN) gebaut, wartet auf Übernahme)
+# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse live seit PR #5, Live-Test durch Mathias offen)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -112,7 +112,7 @@ Optionen:
 - Lehre aus Gemini: Tempo hängt am Modell/Anbieter-Auslastung, nicht an unserem Code → jedes neue Standardmodell mit echtem Schlüssel messen (Formular `request_credential`, Schlüssel liegt dann als Netzwerk-Geheimnis in der Umgebung).
 
 ## Partie-Analyse: Import von Chess.com oder PGN (3. Sitzung, 12.12.)
-**Branch `claude/coach-import`, Commit `8af50cd`, noch NICHT in main.** Schritt 1 des mit Mathias abgestimmten Plans.
+**Live: main `f54a1e9` (PR astromatz/zuglotse-coach#5, auf Mathias' Anweisung gemergt). Vorheriger main-Stand `2496dfb`.** Schritt 1 des mit Mathias abgestimmten Plans.
 - Neuer Modus `review` nach dem Muster des Fehler-Trainings: eigener Zustand `R`, eigener Chat `R.chat`, `saveGame()` ist im Review gesperrt. Die Live-Partie `S` wird nie angefasst (Test vergleicht `zlc_game`). Der früher erwogene Tausch von `S` wurde bewusst verworfen (asynchrone Reste der Live-Partie hätten hineingeschrieben).
 - `classify(m,aB,aA,fenB,color=S.color,no=null)` und `themeOf(...,color=S.color)`: Farbe/Zugnummer als Parameter, Standard wie bisher. `myColor()` kennt `review`.
 - Analyse: `ana()` mit denselben Einstellungen wie die Partie (Tiefe 12, 4 Varianten), markierte Züge (Patzer/Fehler/Chance) vor Anzeige mit Tiefe 14 bestätigt; Reihenfolge `nextJob()`: angezeigte Stellung → Bestätigungen → der Reihe nach. Ergebnisse je Stellung kompakt in `zlc_imp.games[].ev` ({v, c:[[uci,v]×4], p:[pv×3], d}), Urteile werden daraus berechnet (`recR`). Max. 20 Partien, Speichern gedrosselt (1,5 s) und bei `visibilitychange`.
