@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 11.12.2026)
+# Handover: Zuglotse Coach (Stand 12.12.2026)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -7,76 +7,73 @@ Ergänzung zur Original-App `astromatz/zuglotse`, **ersetzt sie nicht**.
 
 - Repo: https://github.com/astromatz/zuglotse-coach (öffentlich, GPLv3 wegen Stockfish.js)
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, Root, kein Build)
-- main steht auf `c1a3f75`. Erledigte Branches: `claude/coach-tempo`, `-ausfall`, `-modelle`, `-cache`, `-messung` (alle gemergt)
+- main steht auf `02365ef` (`llm.js?v=9`). Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
 
 ## Arbeitsregeln mit Mathias
 - Deutsch. Kritischer Berater, kein Ja-Sager: unbequeme Wahrheit zuerst, kein Lob, Schlüsse mit [Wahrscheinlich], Lücken mit [Vermutung] markieren.
-- Ablauf je Änderung: Vorschlag → Mathias stimmt zu → Branch `claude/<thema>` → testen → pushen → **erst nach ausdrücklichem „übernimm in main“ mergen** (ff-only). Ohne Freigabe nie nach main.
+- Ablauf je Änderung: Vorschlag → Mathias stimmt zu → Branch (die Cloud-Sitzung gibt meist einen Namen `claude/<zufall>` vor, der gilt) → testen → pushen → **erst nach ausdrücklichem „übernimm in main“ mergen** (ff-only). Ohne Freigabe nie nach main.
 - Commits als `astromatz <astromatz@users.noreply.github.com>`, mit den Co-Authored-By/Claude-Session-Zeilen.
-- Bei Änderung an `llm.js` die Cache-Nummer in `index.html` hochzählen (`llm.js?v=8` → `v=9`), sonst lädt der Browser alten Code. Das hat schon einmal einen Fehler ausgelöst.
-- Die Cloud-Sitzung erreicht `astromatz.github.io` nicht. Ob eine Version live ist, prüft Mathias (Quelltext ganz unten: `llm.js?v=N`, oder die Zeitzeile).
+- Bei Änderung an `llm.js` die Cache-Nummer in `index.html` hochzählen (`llm.js?v=9` → `v=10`), sonst lädt der Browser alten Code.
+- Die Cloud-Sitzung erreicht `astromatz.github.io` nicht. Ob eine Version live ist, prüft Mathias (Quelltext ganz unten: `llm.js?v=N`). Screenshots von Mathias zuerst darauf prüfen, ob sie schon die neue Version zeigen (am 12.12. kam einer von der alten).
 
 ## Aufbau (reines HTML/JS, keine Abhängigkeiten zum Bauen)
 | Datei | Inhalt |
 |---|---|
-| `index.html` (~610 Zeilen) | UI, Partie, Training, Engine-Anbindung, Stellungs-Fakten (hängende Figuren, Fesselungen, Drohungen), Coach-Prompt `INSTR`, `ask()` |
-| `llm.js` (~390 Zeilen) | BYOK-Schicht `window.ZLLM`: Gemini/OpenAI, Streaming, Werkzeugaufrufe, Wiederholungen, Ersatzmodell, Messung |
+| `index.html` (~640 Zeilen) | UI, Partie, Training, Engine-Anbindung, Stellungs-Fakten (hängende Figuren, Fesselungen, Drohungen), Engine-Antworten `engineHint()`, Coach-Prompt `INSTR`, `ask()` |
+| `llm.js` (~290 Zeilen) | BYOK-Schicht `window.ZLLM`: Gemini/OpenAI, Streaming, Werkzeugaufrufe, Denkstufen-Kette, 45-s-Grenze, Messwerte |
+| `tests/coach.test.mjs` | Playwright-Browsertest (18 Prüfungen, Gemini simuliert) |
 | `chess.js`, `stockfish-lite.js/.wasm`, `pieces.css` | Fremdbibliotheken (BSD-2 / GPLv3) |
 
 **Engine:** Stockfish lite im Web Worker, eine serielle Warteschlange (`engine.go`), `ana(fen,{depth,time,mpv})` mit Cache.
 
-**Coach-Ablauf (`ask()` in index.html):**
-1. Engine-Analyse der Stellung (max. 5 s), bei „Was droht?“ zusätzlich `threats()` vorab.
-2. Prompt = `INSTR` + Stellungskontext + Engine-Fakten + Gesprächsverlauf + Frage.
-3. `sample(prompt,{tools,onText,onTool,onStatus,signal})` aus `llm.js` streamt die Antwort.
-4. Werkzeuge für das Modell: `analyse_moves`, `opponent_threats`, `legal_moves` (max. 2 Runden, letzte Runde Werkzeuge aus).
-5. Fehler → deutsche Meldung + **„Solange hilft die Engine: …“** (`engineHint()`, `threatText()`).
-6. Nach Patzern: Engine-Hinweis sofort sichtbar (`m.eng`), Coach-Erklärung kommt danach.
+**Coach-Ablauf seit 12.12. („Engine zuerst“):**
+1. Knöpfe „Mein letzter Zug?“, „Bester Zug?“, „Was droht?“, „Tipp“, „Tauschen?“ (`ENG_KINDS`): `engineHint(kind)` antwortet sofort, steht als `m.eng` oben in der Nachricht. Das läuft **vor** der Warteschlange `queue`, wartet also nie hinter einer laufenden KI-Antwort.
+   - Tipp: Regeln nach dem besten Zug (Matt → Schlagzug → Schach → eigene gefährdete Figur → Rochade → „Zug mit deinem Springer …“), ohne den Zug zu nennen.
+   - Tauschen: bis zu 4 Schlagzüge, je Engine-Bewertung (gut / spielbar / schwächer / schlecht), plus bester Zug.
+2. Danach erklärt die KI automatisch; der Prompt sagt ihr, dass der Schüler die Engine-Antwort schon sieht.
+3. Ohne Schlüssel: nur die Engine-Antwort.
+4. Status zählt Sekunden hoch („Coach denkt nach … 12 s“), nur der Text wird ersetzt (kein Neuaufbau, kein Scrollen).
+5. Fehler der KI unter einer Engine-Antwort: „(Keine Erklärung vom Coach: …)“. Ohne Engine-Antwort wie bisher: Meldung + „Solange hilft die Engine“.
+6. Patzer-Meldung (`mistake()`) unverändert: Engine-Hinweis sofort, KI danach.
+7. Nicht umgestellt: Knöpfe im Fehler-Training, „Pläne?“, freie Fragen (nur KI).
+
+**llm.js seit 12.12. (Option 2 umgesetzt):** ein Modell, ein Versuch, `LIMIT_MS = 45000` für die ganze Antwort (alle Werkzeug-Runden). Entfernt: 12-s-Limit, Ersatzmodell, Sticky-Ausweichen, 503-Wiederholungen. Geblieben: Denkstufen-Kette minimal → low → Budget 0 → Standard → ohne (bei 400 „think“ nächste Stufe, je Modell gemerkt in `zlc_think_<model>`), `includeThoughts: true`, Modellwahl in den Einstellungen.
 
 **localStorage:**
 - `zuglotse_ai_v1` {provider, apiKey, model}: geteilt mit der Original-Zuglotse, deren Modell wird nicht überschrieben
-- `zlc_ai` {provider, model, fallback, choices}: nur Coach
-- `zlc_busy` {model, until}: nach Ausweichen 5 min direkt das Ersatzmodell
-- `zlc_think_<model>`: funktionierende Denkstufe je Modell
-- `zlc_set`: Einstellungen (u. a. `times` = Zeitzeile anzeigen), `zlc_game`, `zlc_prof`
+- `zlc_ai` {provider, model, choices}: nur Coach (altes Feld `fallback` wird ignoriert)
+- `zlc_busy`: veraltet, wird beim Laden gelöscht
+- `zlc_think_<model>`, `zlc_set` (u. a. `times` = Zeitzeile), `zlc_game`, `zlc_prof`
 
-**llm.js-Verhalten (gewachsen, Schicht um Schicht):**
-- Standard: `gemini-flash-latest`, Ersatz: neuestes festes `gemini-X.Y-flash` (aktuell `gemini-3.8-flash`). Flash-Lite nur als letzte Wahl, weil es Stellungen falsch liest (Beleg: „Springer auf e4“, obwohl dort ein Bauer stand).
-- Denkstufe: Kette minimal → low → Budget 0 → Standard → ohne, je nach dem, was das Modell annimmt. `includeThoughts: true`.
-- 503/5xx: 2 Wiederholungen (Pausen 1,2 s / 3 s), dann Ersatzmodell.
-- 12 s ohne jede Ausgabe pro Versuch → Abbruch → Ersatzmodell (`FIRST_MS`).
-- Zeitzeile: gesamt · erstes Wort · Engine vorab · Warteschlange · Denken · Schreiben · Überlastung · Versuche.
+## Messwerte und Stand der Diagnose
+Live mit v=9, Modell `gemini-flash-latest`, Denkstufe low (Screenshot Mathias, 12.12.):
+- „Tauschen?“: 23,3 s gesamt, erstes Wort 22,2 s, Schreiben 1,1 s, „Denken 0,0 s“
+- „Was droht?“: 28,8 s gesamt, erstes Wort 27,9 s, Schreiben 0,8 s
+- Engine-Antworten kamen sofort. KI-Inhalt schachlich stimmig.
 
-## Offenes Problem: Der Coach ist zu langsam oder fällt aus
-Messwerte von Mathias:
-- Früher (vor dem 12‑s-Limit): „Was droht?“ 45 s, „Tauschen?“ 51,5 s, davon 50,2 s bis zum ersten Wort.
-- 503 „high demand“ von Google mehrfach.
-- AI Studio direkt (3.8 Flash, volle Denkstufe): erstes Wort nach 7–8 s, fertig nach 19,5 s.
-- Aktuell in der App: `⏱ 24,0 s gesamt · Versuche: gemini-flash-latest: 12 s ohne Ausgabe, gemini-3.8-flash: 12 s ohne Ausgabe`. In 12 s kam **kein einziges Byte**, auch keine Gedanken.
+Schlüsse:
+- **Das alte 12-s-Limit war die Ursache der Ausfälle**: Antworten kommen nach 22–28 s, wurden vorher kurz davor abgebrochen.
+- Langsam bleibt es: Faktor ~3 gegenüber AI Studio (erstes Wort 7–8 s, 3.8 Flash, volle Denkstufe). Ursache offen.
+- **Die Zeitzeile ist irreführend:** „Warteschlange“ = Zeit bis zum ersten Byte. „Denken 0,0 s“ heißt nur, dass keine Gedanken-Zusammenfassungen kamen, nicht, dass nicht gedacht wurde. Warteschlange und verdecktes Denken sind so nicht trennbar. [Wahrscheinlich]
+- Puffer bis 45 s nur 17–22 s; an schlechten Tagen reicht das vermutlich nicht. [Wahrscheinlich]
 
-Nicht geklärt, warum die App langsamer ist als AI Studio. Kandidaten:
-1. Google ist überlastet. [Wahrscheinlich]
-2. API-Schlüssel (kostenlose Stufe?) wird bei Last nachrangig bedient, AI Studio nicht. [Vermutung]
-3. Die Coach-Anfrage selbst (langer Prompt, Werkzeuge) ist langsam. [Vermutung, als alleiniger Grund unwahrscheinlich]
+Kandidaten für die 22–28 s:
+1. `gemini-flash-latest` ist ein Alias und zeigt auf ein anderes (langsameres) Modell als AI Studio. [Vermutung]
+2. Kostenlose Stufe des Schlüssels wird nachrangig bedient. [Vermutung]
+3. Werkzeug-Deklarationen oder langer Prompt verlangsamen die Anfrage. [Vermutung]
 
-Selbstkritik: Das Ersatzmodell hängt sehr wahrscheinlich an derselben Google-Warteschlange und verdoppelt bei Überlastung nur die Wartezeit (24 s). Kommen Antworten typischerweise nach 13–15 s, bricht das 12‑s-Limit sie jedes Mal kurz vorher ab.
-**Die Komplexität von llm.js ist ohne Diagnose gewachsen.** Jede Schicht bekämpft ein Symptom.
+## Nächste Schritte (vorgeschlagen, noch nicht freigegeben)
+1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
+2. **Kleine Korrekturen (Claude, nach Freigabe):**
+   - `threatText()`: trennen in „Bei dir gefährdet“ und „Beim Gegner ungedeckt (deine Chance)“. Heute steht z. B. „Achtung: Schwarz: Bauer d4 … (ungedeckt)“ unter Achtung, obwohl es eine Chance für Weiß ist.
+   - Zeitzeile: „bis zur ersten Ausgabe“ statt „Warteschlange“.
+3. **Falls 1 nichts bringt: Option 3 (messen):** Knopf „Verbindung messen“ mit a) „Sag Hallo“ pur, b) mit der Denkstufe der App, c) echte Coach-Anfrage mit Werkzeugen, d) dieselbe ohne Werkzeuge.
+4. Danach ggf. Option 4: anderes Modell (Gemini 2.5 Flash mit `thinkingBudget: 0`), OpenAI `gpt-4.1-mini`, Bezahlstufe.
 
-## Optionen (Empfehlung zuerst)
-1. **Engine zuerst (empfohlen):** Die Standard-Knöpfe („Was droht?“, „Bester Zug?“, „Tauschen?“) sofort aus der Engine beantworten, mit Textbausteinen (`threatText()`, `engineHint()` existieren schon). Der KI-Coach erklärt nur auf Wunsch oder kommt hinterher. Dann ist Googles Latenz für den Kernnutzen egal. Freie Fragen bleiben bei der KI.
-2. **llm.js vereinfachen:** Ein Modell, ein Versuch, Zeitlimit ~45 s mit sichtbarem Status. 12‑s-Limit, Ersatzmodell und Sticky-Ausweichen raus. Weniger Code, weniger Fehlerquellen, ehrlichere Wartezeit.
-3. **Erst messen:** Knopf „Verbindung messen“ mit drei Anfragen ohne Limit: a) „Sag Hallo“ pur, b) mit der Denkstufe der App, c) die echte Coach-Anfrage. Ist schon a) langsam, liegt es an Google oder am Schlüssel, sonst am Prompt.
-4. **Anderes Modell oder anderer Anbieter:**
-   - OpenAI `gpt-4.1-mini` (ohne Reasoning) hat vermutlich eine kürzere Zeit bis zum ersten Wort. [Wahrscheinlich]
-   - Gemini 2.5 Flash mit `thinkingBudget: 0`.
-   - Bezahlstufe beim Gemini-Schlüssel, falls die kostenlose Stufe gedrosselt wird.
-5. **Parallel statt nacheinander:** Ersatzmodell nach ~8 s zusätzlich starten, die schnellere Antwort gewinnt (bei langsamen Antworten doppelte Tokens). Nur sinnvoll, wenn sich die Wartezeiten der Modelle unterscheiden, was unklar ist.
-
-Mathias hat noch nicht entschieden. Nächster Schritt: Option wählen lassen.
+Weitere Ideen, nicht besprochen: Knöpfe im Fehler-Training ebenfalls „Engine zuerst“; KI-Erklärung nur auf Klick („Warum?“) statt automatisch, um Tokens zu sparen.
 
 ## Testen
-Kein Testgerüst im Repo. Bisher: Playwright (vorinstalliert) gegen `python3 -m http.server 8765` im Repo-Ordner.
-- Einfache Fälle: `page.route('https://generativelanguage.googleapis.com/**', …)` mit SSE-Antwort `data: {"candidates":[{"content":{"parts":[{"text":"…"}]}}]}\n\n`.
-- Zeitverhalten (Streaming in Stücken): kleiner Node-Server auf Port 9000 mit CORS, der SSE mit Pausen schreibt, plus `addInitScript`, der `fetch` für generativelanguage-URLs auf `http://localhost:9000` umbiegt.
-- Getestete Szenarien: Streaming beider Anbieter, Denkstufen-Kette, Rundengrenze, Abbruch, Patzer-Ablauf, 503-Wiederholungen, 12‑s-Limit pro Versuch, Ersatzmodell, Sticky, Migration alter Speicherstände, Modell-Auswahl, alte llm.js im Cache.
-- Die Testskripte lagen nur im Scratchpad der alten Sitzung und sind weg. Bei Bedarf neu anlegen, gern unter `tests/` im Repo.
+- `python3 -m http.server 8765` im Repo-Ordner, dann `node tests/coach.test.mjs` (Playwright ist in der Cloud-Sitzung vorinstalliert).
+- Der Test lädt eine Partie (1.e4 e5 2.Sf3 Sc6 3.Lc4 Sf6 4.Sg5 d5 5.exd5 Sxd5) per localStorage und simuliert Gemini über `page.route`.
+- Geprüft: alle Engine-Knöpfe ohne Schlüssel, Pfeil bei „Bester Zug?“, Löschen von `zlc_busy`, Engine-Antwort sofort bei laufender KI, Sekunden im Status, genau eine Anfrage pro Frage, 503 ohne Wiederholung, 45-s-Grenze (mit `page.clock` auf einer leeren Seite, die nur `llm.js` lädt).
+- Nicht automatisch getestet: Patzer-Ablauf nach dem Umbau, OpenAI-Pfad (nur Syntax), echtes Gemini (Cloud-Sitzung erreicht Google nicht).
