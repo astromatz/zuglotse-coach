@@ -210,23 +210,22 @@ try {
     await page.close();
   }
 
-  /* 4. PGN-Feld: Leeren, Start beim Einfügen von Hand, Feld danach leer, Zwischenablage verweigert */
+  /* 4. PGN-Feld: Knöpfe nur mit Text, Leeren, Start beim Einfügen, Feld danach leer */
   {
     const { page } = await setup(browser, { cc: 'MeinName' });
     await page.click('#bImp');
     await page.locator('#segImp button', { hasText: 'PGN' }).click();
     ok(await page.evaluate(() => getComputedStyle(document.getElementById('pgnIn')).fontSize) === '16px', 'PGN-Feld 16 px (iOS zoomt sonst beim Antippen)');
-    ok(!(await page.locator('#bPgnClr').isVisible()), 'leeres Feld: kein Leeren-Knopf');
+    ok(!(await page.locator('#pgnBtns').isVisible()) && !(await page.locator('#bPaste').count()), 'leeres Feld: keine Knöpfe, kein Zwischenablage-Knopf');
+    ok(/lange ins Feld tippen/.test(await page.locator('#impPGN .note').first().textContent()), 'Hinweis zum Einfügen steht am Feld');
     await page.fill('#pgnIn', 'alter Text');
+    ok(await page.locator('#bPgn').isVisible() && await page.locator('#bPgnClr').isVisible(), 'mit Text: „Analysieren“ und „Feld leeren“ erscheinen');
     await page.click('#bPgnClr');
-    ok(await page.inputValue('#pgnIn') === '' && !(await page.locator('#bPgnClr').isVisible()), '„Feld leeren“ löscht den Text');
-    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { readText: () => Promise.resolve('') }, configurable: true }) });
-    await page.click('#bPaste');
-    ok(/nicht freigegeben/.test(await page.locator('#pgnNote').textContent()), 'Zwischenablage leer/verweigert: Hinweis mit Ausweg');
-    await page.evaluate(t => { Object.defineProperty(navigator, 'clipboard', { value: { readText: () => Promise.resolve(t) }, configurable: true }) }, PGN_A);
-    await page.click('#bPaste');
+    ok(await page.inputValue('#pgnIn') === '' && !(await page.locator('#pgnBtns').isVisible()), '„Feld leeren“ löscht den Text und blendet die Knöpfe aus');
+    await page.fill('#pgnIn', PGN_A);
+    await page.click('#bPgn');
     await page.waitForSelector('.app.review');
-    ok(true, '„Aus Zwischenablage“ startet die Analyse');
+    ok(true, '„Analysieren“ startet bearbeiteten Text');
     await chip(page, 'Beenden');
     await page.click('#bImp');
     await page.locator('#segImp button', { hasText: 'PGN' }).click();
