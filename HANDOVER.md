@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, ergänzt in der 2. Sitzung: Neubewertung des KI-Ansatzes)
+# Handover: Zuglotse Coach (Stand 12.12.2026, 2. Sitzung: Variante A live, nächstes Thema GPT/Claude)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -7,7 +7,7 @@ Ergänzung zur Original-App `astromatz/zuglotse`, **ersetzt sie nicht**.
 
 - Repo: https://github.com/astromatz/zuglotse-coach (öffentlich, GPLv3 wegen Stockfish.js)
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, Root, kein Build)
-- main steht auf `02365ef` (`llm.js?v=9`); Variante A liegt auf `claude/coach-flash-lite` (`llm.js?v=10`). Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
+- main steht auf `fc05586` (`llm.js?v=10`, Variante A, PR astromatz/zuglotse-coach#1, von Mathias übernommen). Mathias am 12.12. nach dem Live-Test: „Die Antworten kommen jetzt blitzschnell!“ Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
 
 ## Arbeitsregeln mit Mathias
 - Deutsch. Kritischer Berater, kein Ja-Sager: unbequeme Wahrheit zuerst, kein Lob, Schlüsse mit [Wahrscheinlich], Lücken mit [Vermutung] markieren.
@@ -101,9 +101,15 @@ Optionen:
 - Test: 23 Browserprüfungen grün (neu: keine Werkzeuge, minimal, Umstellung auf Lite, Prompt ohne FEN).
 - Nicht geprüft: echtes Gemini über die native Schnittstelle (`x-goog-api-key`, nur auf Mathias' Gerät), OpenAI-Pfad, Training-Prompts mit Lite.
 
-Offen: Mathias testet live (nach Übernahme in main) und gibt frei.
+**Live seit 12.12. (main `fc05586`), von Mathias auf dem iPhone bestätigt: „blitzschnell“.**
 
-## Nächste Schritte der 1. Sitzung (überholt durch die Neubewertung oben)
+## Nächstes Thema: Anbieter OpenAI (GPT) und Anthropic (Claude) – Auftrag Mathias 12.12.
+- **OpenAI ist schon eingebaut** (Standard `gpt-4.1-mini`, Denkstufe `minimal` bei gpt-5, `low` bei o-Modellen), aber **nie mit echtem Schlüssel getestet**, Standardmodell ungemessen.
+- **Claude fehlt.** Browser-Zugriff geht direkt (Header `anthropic-dangerous-direct-browser-access: true`, CORS erlaubt).
+- **Falle gemeinsamer Speicher:** Die Original-Zuglotse (`lib/ai-providers.ts`, `app/_components/chess-app.tsx`) liest `zuglotse_ai_v1.provider` als „openai, sonst gemini“. Ein Claude-Schlüssel dort würde in Zuglotse als Gemini-Schlüssel an Google gehen. Claude-Schlüssel deshalb nur in einem Coach-eigenen Speicher ablegen.
+- Lehre aus Gemini: Tempo hängt am Modell/Anbieter-Auslastung, nicht an unserem Code → jedes neue Standardmodell mit echtem Schlüssel messen (Formular `request_credential`, Schlüssel liegt dann als Netzwerk-Geheimnis in der Umgebung).
+
+## Nächste Schritte der 1. Sitzung (erledigt bzw. überholt)
 1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
 2. **Kleine Korrekturen (Claude, nach Freigabe):**
    - `threatText()`: trennen in „Bei dir gefährdet“ und „Beim Gegner ungedeckt (deine Chance)“. Heute steht z. B. „Achtung: Schwarz: Bauer d4 … (ungedeckt)“ unter Achtung, obwohl es eine Chance für Weiß ist.
