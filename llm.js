@@ -1,20 +1,22 @@
 /* Zuglotse Coach – Anbindung an Google Gemini oder OpenAI mit dem eigenen Schlüssel der Nutzer.
    Alle Anfragen gehen direkt vom Browser an den gewählten Anbieter, kein Server dazwischen.
    Der Schlüssel liegt im selben Speicher wie bei Zuglotse (zuglotse_ai_v1), damit man ihn nur einmal einträgt.
-   Bewusst einfach: ein Modell, ein Versuch, eine feste Wartegrenze. Die Standard-Fragen beantwortet ohnehin
-   zuerst die Engine (index.html), die KI erklärt nur. */
+   Rollenverteilung: Die Engine rechnet (index.html), die KI formuliert nur die fertigen Fakten.
+   Deshalb ein einziger Aufruf pro Frage, keine Werkzeuge, so wenig Nachdenken wie das Modell erlaubt,
+   und als Standard ein Flash-Lite-Modell: Die großen Flash-Modelle brauchten in Messungen (12.12.2026)
+   15–37 s bis zum ersten Wort, Flash-Lite mit demselben Schlüssel unter 1,5 s. */
 (function () {
   const KEY_STORE = 'zuglotse_ai_v1';   // gemeinsam mit Zuglotse: {provider, apiKey, model}
-  const COACH_STORE = 'zlc_ai';         // nur Coach: {provider, model, choices}, damit Zuglotse sein Modell behält
+  const COACH_STORE = 'zlc_ai';         // nur Coach: {provider, model, choices, v}, damit Zuglotse sein Modell behält
+  const STORE_V = 2;                    // v2: Standard ist Flash-Lite statt gemini-flash-latest
   const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI' };
   const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys' };
-  const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', openai: 'gpt-4.1-mini' };
-  const LITE_GEMINI = 'gemini-flash-lite-latest';       // schnell, liest Stellungen aber unzuverlässig (nur Beschriftung)
-  const LIMIT_MS = 45000;        // so lange höchstens auf eine Coach-Antwort warten, alle Runden zusammen
+  const DEFAULT_MODEL = { gemini: 'gemini-flash-lite-latest', openai: 'gpt-4.1-mini' };
+  const OLD_DEFAULT = 'gemini-flash-latest';
+  const LIMIT_MS = 45000;        // so lange höchstens auf eine Coach-Antwort warten (große Modelle sind oft so langsam)
   const TIMEOUT = 20000;         // Modellliste und Schlüsselprüfung
   const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
   const OPENAI = 'https://api.openai.com/v1';
-  const MAX_ROUNDS = 2;          // höchstens so viele Werkzeug-Runden pro Frage, danach muss der Coach antworten
 
   const read = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } };
   const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch {} };
@@ -26,8 +28,13 @@
     const apiKey = typeof k.apiKey === 'string' ? k.apiKey.trim() : '';
     const c = read(COACH_STORE) || {};
     const same = c.provider === provider;
-    const model = same && typeof c.model === 'string' && c.model ? c.model : DEFAULT_MODEL[provider];
+    let model = same && typeof c.model === 'string' && c.model ? c.model : DEFAULT_MODEL[provider];
     const choices = same && Array.isArray(c.choices) ? c.choices : [];
+    // einmalig: wer noch den alten Standard hat, bekommt den schnellen neuen
+    if (same && c.v !== STORE_V) {
+      if (model === OLD_DEFAULT) { model = DEFAULT_MODEL.gemini; if (!choices.includes(model)) choices.unshift(model) }
+      write(COACH_STORE, { provider, model, choices, v: STORE_V });
+    }
     return { provider, apiKey, model, choices };
   }
   function save(provider, apiKey, model, choices) {
@@ -35,19 +42,21 @@
     if (!apiKey) { write(KEY_STORE, null); write(COACH_STORE, null); return }
     // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt
     write(KEY_STORE, { provider, apiKey, model: old.provider === provider && typeof old.model === 'string' ? old.model : '' });
-    write(COACH_STORE, { provider, model, choices: choices || [] });
+    write(COACH_STORE, { provider, model, choices: choices || [], v: STORE_V });
   }
   /* Modell von Hand wählen (Einstellungen). */
   function setModel(model) {
     const c = load();
     if (!c.apiKey) return;
-    write(COACH_STORE, { provider: c.provider, model, choices: c.choices });
+    write(COACH_STORE, { provider: c.provider, model, choices: c.choices, v: STORE_V });
   }
   /* Modelle, die für den Coach in Frage kommen (für die Auswahlliste). */
   function usable(provider, names) {
     if (provider === 'gemini') return names.filter(n => /^gemini-.*(flash|pro)/.test(n) && !/tts|image|audio|live|embedding|thinking-exp|computer|robotics/.test(n)).sort();
     return names.filter(n => /^(gpt-4\.1|gpt-4o|gpt-5|o\d)/.test(n) && !/audio|realtime|search|transcribe|tts|image|codex|nano|chat-latest|\d{4}-\d\d-\d\d/.test(n)).sort();
   }
+  /* Langsam, aber genauer: die großen Flash- und Pro-Modelle (für die Beschriftung in der Auswahl). */
+  const slow = n => /^gemini-/.test(n) && !/lite/.test(n);
   async function listModels(provider, apiKey, signal) {
     if (provider === 'gemini') {
       const d = await call(provider, `${GEMINI}/models?pageSize=1000`, { headers: headers(provider, apiKey) }, signal);
@@ -62,7 +71,7 @@
     if (!c.apiKey || c.choices.length) return c;
     const choices = usable(c.provider, await listModels(c.provider, c.apiKey, signal));
     if (!choices.includes(c.model)) choices.unshift(c.model);
-    write(COACH_STORE, { provider: c.provider, model: c.model, choices });
+    write(COACH_STORE, { provider: c.provider, model: c.model, choices, v: STORE_V });
     return load();
   }
 
@@ -143,8 +152,8 @@
     let model;
     if (provider === 'gemini') {
       const ver = n => parseFloat((n.match(/^gemini-([\d.]+)-/) || [])[1] || 0);
-      const flash = names.filter(n => /^gemini-[\d.]+-flash$/.test(n)).sort((a, b) => ver(b) - ver(a));
-      model = names.includes(DEFAULT_MODEL.gemini) ? DEFAULT_MODEL.gemini : (flash[0] || names.find(n => n.includes('flash')) || DEFAULT_MODEL.gemini);
+      const lite = names.filter(n => /^gemini-[\d.]+-flash-lite$/.test(n)).sort((a, b) => ver(b) - ver(a));
+      model = names.includes(DEFAULT_MODEL.gemini) ? DEFAULT_MODEL.gemini : (lite[0] || names.find(n => n.includes('flash-lite')) || names.find(n => n.includes('flash')) || DEFAULT_MODEL.gemini);
     } else {
       model = ['gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o-mini'].find(id => names.includes(id)) || names.find(id => /^gpt-[\d.o]+-mini$/.test(id)) || DEFAULT_MODEL.openai;
     }
@@ -153,145 +162,79 @@
     return { model, choices };
   }
 
-  async function runTool(tools, name, args, o) {
-    const t = tools.find(x => x.name === name);
-    if (o.onTool) try { o.onTool({ name, args: args || {} }) } catch {}
-    o.stats.tools++;
-    if (!t) return { fehler: `Unbekanntes Werkzeug ${name}` };
-    const t0 = performance.now();
-    try { return await t.execute(args || {}) } catch (e) { return { fehler: String((e && e.message) || e) } }
-    finally { o.stats.toolMs += performance.now() - t0 }
-  }
-
-  /* Gemini denkt sonst vor jeder Antwort lange nach. Welche Einstellung das Modell kennt, hängt von der
-     Modellgeneration ab: der Reihe nach probieren und das Ergebnis pro Modell merken.
-     Keine eigene Temperatur: Gemini-3-Modelle arbeiten unterhalb des Standardwerts schlechter. */
-  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, {}, null];
-  const thinkKey = m => 'zlc_think_' + m;
-  async function gemini(cfg, prompt, tools, o) {
-    const decl = tools.map(t => {
-      const d = { name: t.name, description: t.description };
-      const p = t.inputSchema;
-      if (p && p.properties && Object.keys(p.properties).length) d.parameters = p;
-      return d;
-    });
-    const contents = [{ role: 'user', parts: [{ text: prompt }] }];
+  /* So wenig Nachdenken wie möglich. Welche Einstellung das Modell kennt, hängt von der Modellgeneration ab:
+     der Reihe nach probieren (ein abgelehnter Versuch kommt sofort zurück) und das Ergebnis pro Modell merken. */
+  const THINK = [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, { thinkingBudget: 0 }, null];
+  const thinkKey = m => 'zlc_think2_' + m;
+  const thinkName = t => t ? (t.thinkingLevel || 'Budget ' + t.thinkingBudget) : 'Standard';
+  async function gemini(cfg, prompt, o) {
     let ti = Math.min(THINK.length - 1, Math.max(0, +(read(thinkKey(cfg.model)) || 0)));
-    for (let round = 0; round <= MAX_ROUNDS; round++) {
-      const last = round === MAX_ROUNDS;
-      const body = { contents, generationConfig: {} };
-      // includeThoughts: Gemini schickt Zwischenstände beim Nachdenken – so ist Denken von Warteschlange unterscheidbar
-      if (THINK[ti]) body.generationConfig.thinkingConfig = { ...THINK[ti], includeThoughts: true };
-      if (decl.length) {
-        body.tools = [{ functionDeclarations: decl }];
-        // letzte Runde: Werkzeuge bleiben bekannt (der Verlauf enthält Aufrufe), dürfen aber nicht mehr genutzt werden
-        if (last) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
-      }
-      const parts = [];
-      let text = '', first = 0, thought = 0, answer = 0;
+    for (;;) {
+      const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: {} };
+      if (THINK[ti]) body.generationConfig.thinkingConfig = THINK[ti];
+      let text = '', first = 0, usage = null;
       const t0 = performance.now();
-      let nextThink = false;
       try {
         await request('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
           { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
-            const now = performance.now();
-            if (!first) first = now;
+            if (ev && ev.usageMetadata) usage = ev.usageMetadata;
             const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
             for (const p of ps) {
-              if (p.thought) {
-                if (!thought) { thought = now; if (o.onStatus) try { o.onStatus('Coach denkt nach …') } catch {} }
-                if (p.thoughtSignature) parts.push(p);   // Gedanken-Text nicht in den Verlauf, Signaturen schon
-                continue;
-              }
-              parts.push(p);
-              if ((p.text || p.functionCall) && !answer) answer = now;
-              if (p.text) { text += p.text; if (o.onText) o.onText({ text }) }
+              if (p.thought || !p.text) continue;
+              if (!first) first = performance.now();
+              text += p.text; if (o.onText) o.onText({ text });
             }
           }));
       } catch (e) {
-        // Modell kennt diese Denkstufe nicht: nächste probieren (kommt sofort zurück, kostet kaum Zeit)
-        if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) nextThink = true;
-        else throw e;
+        // Modell kennt diese Denkstufe nicht: nächste probieren
+        if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) { ti++; write(thinkKey(cfg.model), ti); continue }
+        throw e;
       } finally {
         const end = performance.now();
-        if (nextThink) { ti++; write(thinkKey(cfg.model), ti) } else {
-        o.stats.think = THINK[ti] ? (THINK[ti].thinkingLevel || (THINK[ti].thinkingBudget != null ? 'Budget ' + THINK[ti].thinkingBudget : 'Standard')) : 'Standard';
-        o.stats.llmMs += end - t0; o.stats.waitMs += (first || end) - t0; o.stats.rounds++;
-        if (thought) o.stats.thinkMs += (answer || end) - thought;
-        if (answer) o.stats.writeMs += end - answer; }
+        o.stats.think = thinkName(THINK[ti]); o.stats.waitMs = (first || end) - t0; o.stats.writeMs = first ? end - first : 0;
+        if (usage) o.stats.thoughtTokens = usage.thoughtsTokenCount || 0;
       }
-      if (nextThink) { round--; continue }
-      const calls = parts.filter(p => p.functionCall);
-      if (!calls.length || last) {
-        text = text.trim();
-        if (!text) throw new LlmError(last && calls.length ? 'Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.' : 'Gemini hat keine Antwort geliefert. Möglicherweise wurde die Anfrage gefiltert.', 'empty');
-        return text;
-      }
-      contents.push({ role: 'model', parts });   // unverändert zurückgeben (enthält ggf. Denk-Signaturen)
-      const out = [];
-      for (const c of calls) out.push({ functionResponse: { name: c.functionCall.name, response: { result: await runTool(tools, c.functionCall.name, c.functionCall.args, o) } } });
-      contents.push({ role: 'user', parts: out });
+      text = text.trim();
+      if (!text) throw new LlmError('Gemini hat keine Antwort geliefert. Möglicherweise wurde die Anfrage gefiltert.', 'empty');
+      return text;
     }
-    throw new LlmError('Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.', 'rounds');
   }
 
-  async function openai(cfg, prompt, tools, o) {
-    const defs = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema || { type: 'object', properties: {} } } }));
-    const messages = [{ role: 'user', content: prompt }];
-    for (let round = 0; round <= MAX_ROUNDS; round++) {
-      const last = round === MAX_ROUNDS;
-      const body = { model: cfg.model, messages, stream: true };
-      if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = 'low';
-      if (defs.length) { body.tools = defs; if (last) body.tool_choice = 'none' }
-      let text = '', first = 0;
-      const calls = [];
-      const t0 = performance.now();
-      try {
-        await request('openai', `${OPENAI}/chat/completions`,
-          { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
-            if (!first) first = performance.now();
-            const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
-            if (!d) return;
-            if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
-            for (const tc of d.tool_calls || []) {
-              const c = calls[tc.index] || (calls[tc.index] = { id: '', type: 'function', function: { name: '', arguments: '' } });
-              if (tc.id) c.id = tc.id;
-              if (tc.function && tc.function.name) c.function.name += tc.function.name;
-              if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
-            }
-          }));
-      } finally {
-        const end = performance.now();
-        if (first) o.stats.writeMs += end - first;
-        o.stats.think = body.reasoning_effort || '';
-        o.stats.llmMs += end - t0; o.stats.waitMs += (first || end) - t0; o.stats.rounds++;
-      }
-      const tc = calls.filter(Boolean);
-      if (!tc.length || last) {
-        text = text.trim();
-        if (!text) throw new LlmError(last && tc.length ? 'Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.' : 'OpenAI hat keine Antwort geliefert.', 'empty');
-        return text;
-      }
-      messages.push({ role: 'assistant', content: text || null, tool_calls: tc });
-      for (const c of tc) {
-        let args = {};
-        try { args = JSON.parse(c.function.arguments || '{}') } catch {}
-        messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(await runTool(tools, c.function.name, args, o)) });
-      }
+  async function openai(cfg, prompt, o) {
+    const body = { model: cfg.model, messages: [{ role: 'user', content: prompt }], stream: true, stream_options: { include_usage: true } };
+    if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = /^gpt-5/.test(cfg.model) ? 'minimal' : 'low';
+    let text = '', first = 0, usage = null;
+    const t0 = performance.now();
+    try {
+      await request('openai', `${OPENAI}/chat/completions`,
+        { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
+          if (ev && ev.usage) usage = ev.usage;
+          const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
+          if (!d || !d.content) return;
+          if (!first) first = performance.now();
+          text += d.content; if (o.onText) o.onText({ text });
+        }));
+    } finally {
+      const end = performance.now();
+      o.stats.think = body.reasoning_effort || ''; o.stats.waitMs = (first || end) - t0; o.stats.writeMs = first ? end - first : 0;
+      const r = usage && usage.completion_tokens_details && usage.completion_tokens_details.reasoning_tokens;
+      if (r != null) o.stats.thoughtTokens = r;
     }
-    throw new LlmError('Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.', 'rounds');
+    text = text.trim();
+    if (!text) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
+    return text;
   }
 
-  /* sample(prompt, {signal, tools, onText, onTool, onStatus}) -> {text, stats, model}
-     Ein Modell, ein Versuch. Nach LIMIT_MS ohne fertige Antwort wird abgebrochen. */
+  /* sample(prompt, {signal, onText}) -> {text, stats, model}
+     Ein Modell, ein Aufruf. Nach LIMIT_MS ohne fertige Antwort wird abgebrochen. */
   function makeSample() {
     const cfg = load();
     if (!cfg.apiKey) return null;
     return async (prompt, o = {}) => {
       const d = deadline(o.signal, LIMIT_MS);
-      const stats = { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, think: '', thinkMs: 0, writeMs: 0 };
+      const stats = { waitMs: 0, writeMs: 0, think: '', thoughtTokens: null };
       try {
-        const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, o.tools || [], { ...o, signal: d.signal, stats });
+        const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, { ...o, signal: d.signal, stats });
         return { text, stats, model: cfg.model };
       } catch (e) {
         let x = e;
@@ -303,5 +246,5 @@
     };
   }
 
-  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI, LIMIT_MS };
+  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, slow, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI: DEFAULT_MODEL.gemini, LIMIT_MS };
 })();

@@ -115,7 +115,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 @media (max-width:420px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js?v=9"></script>
+<script src="llm.js?v=10"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -268,6 +268,15 @@ function narrate(fen,pv,n=6){const t=new Chess(fen);const m0=material(fen);const
   if(t.in_checkmate()){d+='#';mate=' | Mattbild: '+kingBox(t.fen())}else if(t.in_check())d+='+';out.push(d)}
  if(!out.length)return'(keine)';const m1=material(t.fen());const dW=(m1.w-m1.b)-(m0.w-m0.b);
  return`(${colorName(new Chess(fen).turn())} beginnt) `+out.join(' ')+(dW?` (bis hier Materialgewinn ${dW>0?'Weiß':'Schwarz'} +${Math.abs(dW)})`:'')+mate}
+function say(fen,pv,n=6){const t=new Chess(fen);const lost={w:[],b:[]};const out=[];let mate='';pv=pv||[];
+ const n0=n;while(n<pv.length&&n<n0+2&&pv[n].slice(2,4)===pv[n-1].slice(2,4))n++;  // nicht mitten im Abtausch abschneiden
+ for(const u of pv.slice(0,n)){const r=t.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!r)break;
+  let d=colorName(r.color)+': ';if(r.flags.includes('k'))d+='kurze Rochade';else if(r.flags.includes('q'))d+='lange Rochade';
+  else d+=`${NAME[r.piece]} ${r.from} ${r.captured?'schlägt '+NAME[r.captured]+' '+r.to:'zieht nach '+r.to}${r.promotion?' und wird '+NAME[r.promotion]:''}`;
+  if(r.captured)lost[r.color==='w'?'b':'w'].push(NAME[r.captured]);
+  if(t.in_checkmate()){d+=', Schachmatt';mate='. Mattbild: '+kingBox(t.fen())}else if(t.in_check())d+=', Schach';out.push(d+` (${de(r.san)})`)}
+ if(!out.length)return'(keine)';const bal=['w','b'].filter(c=>lost[c].length).map(c=>`${colorName(c)} verliert ${lost[c].join(' und ')}`).join(', ');
+ return out.join(' → ')+(bal?`. Bilanz dieser Folge: ${bal}`:'')+mate}
 function attackMap(fen){const B=grid(fen);const out=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(!p||p.toLowerCase()==='k')return;const w=isW(p);const A=attackers(B,x,y,!w);if(!A.length)return;const D=attackers(B,x,y,w);
  const minA=Math.min(...A.map(a=>VAL[a[0].toLowerCase()]||100));const weak=!D.length||minA<VAL[p.toLowerCase()]||A.length>D.length;
  out.push(`${colorName(w?'w':'b')} ${pn(p,x,y)}: angegriffen von ${A.map(a=>pn(...a)).join(', ')}; gedeckt von ${D.length?D.map(a=>pn(...a)).join(', '):'niemand'}${weak?' → GEFÄHRDET':''}`)}));return out}
@@ -288,8 +297,8 @@ function classify(m,aB,aA,fenB){const s=S.color==='w'?1:-1;const P=v=>s*v;const 
  else cls=(drop>=.2||loss>=400)?'patzer':(drop>=.1||loss>=200)?'fehler':(drop>=.05||loss>=100)?'ungenau':'gut';
  const r0=aA.cands[0];
  return{san:de(m.san),no:Math.ceil(S.moves.length/2)+(S.color==='w'?'.':'…'),cls,before,after,drop:Math.max(0,Math.round(drop*100)),mate:winB?mN(before):0,fenB,
-  best:b0?b0.san:'',bestUci:b0?b0.move:'',bestLine:b0?b0.line.slice(0,6).join(' '):'',bestNarr:b0?narrate(fenB,b0.pv,6):'',
-  reply:r0?r0.san:'',replyLine:r0?r0.line.slice(0,6).join(' '):'',replyNarr:r0?narrate(aA.fen,r0.pv,6):''}}
+  best:b0?b0.san:'',bestUci:b0?b0.move:'',bestLine:b0?b0.line.slice(0,6).join(' '):'',bestNarr:b0?narrate(fenB,b0.pv,6):'',bestSay:b0?say(fenB,b0.pv,5):'',
+  reply:r0?r0.san:'',replyLine:r0?r0.line.slice(0,6).join(' '):'',replyNarr:r0?narrate(aA.fen,r0.pv,6):'',replySay:r0?say(aA.fen,r0.pv,5):''}}
 function themeOf(rec,m,aB,aA){if(rec.cls==='best'||rec.cls==='gut')return null;const s=S.color==='w'?1:-1;
  if(rec.cls==='chance')return'matt_verpasst';if(isMate(rec.after)&&s*rec.after<0)return'matt_zugelassen';
  const r0=aA.cands[0];if(r0){const rm=new Chess(aA.fen).move({from:r0.move.slice(0,2),to:r0.move.slice(2,4),promotion:r0.move[4]});
@@ -392,38 +401,35 @@ let flashT;function flash(t){const s=$('state');s.textContent=t;clearTimeout(fla
 
 /* ---------- Coach ---------- */
 let sample=null,coachUp='wait';
-const INSTR=`Du bist „Zuglotse", ein geduldiger, ehrlicher Schachtrainer für einen Anfänger (Elo etwa 400–800). Du coachst live.
-Wahrheit:
-- Du siehst das Brett nicht. Aussagen über Figuren, Felder, Angriffe, Fesselungen und Züge stützt du nur auf die Angaben unten oder auf geprüfte Folgen (analyse_moves). Rate nie.
-- Empfiehlst, lobst oder verwirfst du einen Zug, der unten nicht steht, prüfe ihn vorher mit analyse_moves. Drohungen der Gegenseite: opponent_threats.
-- Ob eine Figur gedeckt oder gefährdet ist, entnimmst du nur der Zeile „Angriffe und Deckung“ oder einer geprüften Folge. Zähle Angreifer gegen Verteidiger, statt zu raten.
-- Die Angaben unten sind schon von der Engine geprüft. Rufe Werkzeuge nur auf, wenn du einen Zug beurteilen willst, der dort nicht steht, und höchstens zweimal pro Antwort.
-- Ist ein Zug illegal, nenne den Grund (z. B. Fesselung oder Schach).
-- Ein Matt erklärst du nur mit dem angegebenen Mattbild: welche Nachbarfelder des Königs besetzt oder bewacht sind. Erfinde keine Faustregeln.
+const INSTR=`Du bist „Zuglotse", ein geduldiger Schachtrainer für einen Anfänger (Elo etwa 400–800). Die Schachfakten unten hat die Engine geprüft. Deine einzige Aufgabe: sie für den Schüler verständlich formulieren.
+Regeln:
+- Nutze nur Züge, Figuren, Felder und Folgen, die unten stehen. Erfinde keine eigenen Züge, Angriffe oder Varianten. Ein Zug, der nur in einer Folge oder Drohung steht, ist noch nicht gespielt.
+- „Schach" oder „Matt" nur dort, wo es unten ausdrücklich steht.
+- Ob eine Figur gedeckt oder gefährdet ist, steht unter „Angriffe und Deckung". Rate nicht.
+- Ein Matt erklärst du nur mit dem angegebenen Mattbild.
 - Ältere Nachrichten können veraltet sein (Zurücknahmen). Es gilt nur die aktuelle Stellung. [App]-Zeilen sind Ereignisse der App.
-- Weißt du etwas nicht sicher, sag das schlicht, ohne technische Begründung.
+- Steht unten nichts zur Frage, sag das schlicht.
 Stil:
-- Deutsch, duzen, 2–6 kurze Sätze, höchstens eine kurze Aufzählung, als Formatierung nur **fett**.
-- Deutsche Kurznotation wie Sf3, Lxc4, exd5, 0-0, nicht die Start-Ziel-Schreibweise der Folgen.
-- Erkläre über Ideen (Entwicklung, Zentrum, Königssicherheit, ungedeckte Figuren, Gabel, Fesselung, Abzug, Tausch), nicht über Zahlen. Bewertung nur grob: ausgeglichen / leichter Vorteil / klarer Vorteil / gewinnt.
-- Erwähne nie Werkzeuge, Daten, Listen, FEN, Prozente oder Materialpunkte. Sprich über das Brett.
+- Deutsch, duzen, 2–4 kurze Sätze. Fett (**…**) nur für einzelne Züge oder Figuren, nie für ganze Sätze.
+- Deutsche Kurznotation wie Sf3, Lxc4, exd5, 0-0.
+- Erkläre über Ideen (Entwicklung, Zentrum, Königssicherheit, ungedeckte Figuren, Gabel, Fesselung, Tausch), nicht über Zahlen. Keine Wörter wie Engine, FEN, Liste, Bilanz, Bauerneinheiten, Prozent.
 - Tauschen lohnt, wenn man vorne liegt, eine starke gegnerische Figur loswird oder sich befreien muss; nicht, wenn die eigene Figur aktiver ist oder man hinten liegt.
 - Bei einer Tipp-Anfrage verrätst du den Zug nicht, nur worauf er achten soll.
-- Passt es, verknüpfe einen Hinweis mit dem Lernfokus des Schülers (höchstens ein Satz).
+- Steht unten ein Lernfokus und passt er, verknüpfe einen Hinweis damit (höchstens ein Satz). Sonst erwähne keinen Lernfokus.
 - Die App hat eigene Knöpfe (Zurücknehmen, Besseren Zug zeigen, Weiterspielen). Erwähne sie nicht.`;
-function context(kind){const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=['Folgen-Schreibweise: Figur Startfeld-Zielfeld, x schlägt, [S] geschlagene Figur (B = Bauer), + Schach, # Matt.'];const a=anaNow(fen);
- if(mode==='train'){const p=T.list[T.i];
+function context(kind){const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=[];const a=anaNow(fen);
+ if(mode==='train'){const p=T.list[T.i];L.push('Folgen-Schreibweise: Figur Startfeld-Zielfeld, x schlägt, [S] geschlagene Figur (B = Bauer), + Schach, # Matt.');
   L.push(`TRAININGSAUFGABE aus einer früheren Partie. Der Schüler spielt ${colorName(p.color)} und sucht den stärksten Zug. In der Partie spielte er hier ${p.played} (${THEMES[p.theme]?THEMES[p.theme][0]:'Fehler'}).`);
-  L.push(`Stellung (FEN): ${fen}`,'Figuren: '+pieceList(fen),...facts(fen));
+  L.push('Figuren: '+pieceList(fen),...facts(fen));
   L.push(`Stärkste Antwort des Gegners auf ${p.played}: ${p.reply||'unbekannt'}`);
   L.push(`LÖSUNG (nur verraten, wenn der Schüler ausdrücklich danach fragt): ${p.bestSan}, Folge: ${p.line||p.lineSan}`);return L.join('\n')}
- L.push(`Schüler spielt: ${colorName(S.color)}.`,`Partie: ${pgnDE(24)||'(noch keine Züge)'}`,`Stellung (FEN): ${fen}`);
+ L.push(`Schüler spielt: ${colorName(S.color)}.`,`Partie: ${pgnDE(24)||'(noch keine Züge)'}`);
  L.push(`Am Zug: ${colorName(g.turn())}${g.turn()===S.color?' (der Schüler)':' (der Gegner)'}${g.in_check()?', steht im Schach':''}${S.over?'. Partie beendet: '+S.over:''}`);
  const m=material(fen),dm=m.w-m.b;L.push('Figuren: '+pieceList(fen),`Materialbilanz: ${dm?(dm>0?'Weiß':'Schwarz')+' +'+Math.abs(dm):'ausgeglichen'}`,...facts(fen));
- if(a){L.push(`Bewertung: ${fmtW(a.value)} aus Sicht von Weiß (für den Schüler: ${words(a.value,S.color)})`);
-  if(a.cands.length)L.push(`Beste Züge für ${colorName(g.turn())}:\n`+a.cands.slice(0,3).map((c,i)=>`${i+1}) ${c.san} [${fmtW(c.v)}]: ${narrate(fen,c.pv,i?4:6)}`).join('\n'))}
+ if(a){L.push(`Stand für den Schüler: ${words(a.value,S.color)}`);
+  if(a.cands.length)L.push(`Beste Züge für ${colorName(g.turn())}, bester zuerst (jeweils mit der erwarteten Folge, noch nicht gespielt):\n`+a.cands.slice(0,3).map((c,i)=>`${i+1}) ${c.san} (danach: ${words(c.v,S.color)}): ${say(fen,c.pv,i?3:5)}`).join('\n'))}
  const r=lastRec();
- if(r&&kind!=='mistake'&&kind!=='review')L.push(`Letzter Zug des Schülers: ${r.no} ${r.san}, Urteil: ${CN[r.cls]}${r.cls==='chance'?` (Matt in ${r.mate} verpasst)`:''}${r.theme?', Fehlerart: '+THEMES[r.theme][0]:''}.${r.cls==='best'?'':`\n  Besser war ${r.best}: ${r.bestNarr||r.bestLine}\n  Stärkste Antwort des Gegners auf ${r.san}: ${r.replyNarr||r.replyLine}`}`);
+ if(r&&kind!=='mistake'&&kind!=='review')L.push(`Letzter Zug des Schülers: ${r.no} ${r.san}, Urteil: ${CN[r.cls]}${r.cls==='chance'?` (Matt in ${r.mate} verpasst)`:''}${r.theme?', Fehlerart: '+THEMES[r.theme][0]:''}.${r.cls==='best'?'':`\n  Besser war ${r.best}: ${r.bestSay||r.bestNarr||r.bestLine}\n  Stärkste Antwort des Gegners auf ${r.san}: ${r.replySay||r.replyNarr||r.replyLine}`}`);
  const f=focus();if(f)L.push(`Lernfokus des Schülers (häufigster Fehler zuletzt): ${f.label}. ${f.tip}`);
  if(S.paused!=null)L.push('Die Partie ist pausiert: Der Schüler entscheidet gerade, ob er seinen letzten Zug zurücknimmt.');
  return L.join('\n')}
@@ -431,24 +437,19 @@ function transcript(){const tm=mode==='train';return S.chat.filter(m=>(m.text||m
 async function moveChecks(q){if(mode==='train'?g.turn()!==myColor():(S.over||S.paused!=null||g.turn()!==S.color))return'';const sqs=[...new Set(q.toLowerCase().match(/[a-h][1-8]/g)||[])];if(!sqs.length)return'';
  const fen=g.fen();const ms=g.moves({verbose:true}).filter(m=>sqs.includes(m.to)).slice(0,5);const out=[];
  for(const m of ms){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});let a;try{a=await ana(t.fen(),{depth:11,time:900,mpv:1})}catch{continue}const r0=a.cands[0];
-  out.push(`${de(m.san)}: danach ${words(a.value,myColor())} (${fmtW(a.value)} aus Sicht von Weiß)${r0?'; stärkste Antwort: '+narrate(t.fen(),r0.pv,4):''}`)}
- return out.length?`Engine-Check aller Züge des Schülers auf die im Anliegen genannten Felder (${sqs.join(', ')}):\n`+out.join('\n'):''}
-const mvList=x=>(Array.isArray(x)?x:String(x??'').split(/[\s,;]+/)).map(v=>String(v).trim()).filter(v=>v&&!/^\d+\.+$/.test(v));
-const TOOLS=[
- {name:'analyse_moves',description:'Spielt eine Zugfolge (SAN, deutsch oder englisch, z. B. ["Lxf7+","Kxf7"]) und gibt die Engine-Bewertung, die besten Fortsetzungen mit Beschreibung, Material und angegriffene Figuren zurück. Start ist die aktuelle Stellung, oder mit ab="vor_letztem_zug" die Stellung vor dem letzten Zug des Schülers (um Alternativen zu seinem Zug zu prüfen). Leere Liste: Startstellung genauer analysieren.',
-  inputSchema:{type:'object',properties:{moves:{type:'array',items:{type:'string'}},ab:{type:'string',enum:['aktuell','vor_letztem_zug']}},required:['moves']},
-  async execute({moves,ab}){const lr=lastRec();const t=new Chess(ab==='vor_letztem_zug'&&lr&&lr.fenB?lr.fenB:g.fen());const played=[];for(const mv of mvList(moves).slice(0,10)){const r=t.move(en(mv),{sloppy:true});if(!r){const why=illegalWhy(t);throw Error(`Der Zug ${mv} ist nach ${played.join(' ')||'der aktuellen Stellung'} nicht legal${why?'. Grund: '+why:''}. Legale Züge: ${t.moves().map(de).join(', ')}`)}played.push(de(r.san))}
-   const a=await ana(t.fen(),{depth:12,time:1200});const m=material(t.fen());
-   return{gespielt:played.join(' ')||'(keine)',fen:t.fen(),am_zug:colorName(t.turn()),bewertung_weiss:fmtW(a.value),partie_vorbei:t.game_over()?(t.in_checkmate()?'Matt':'Remis'):null,beste_fortsetzungen:a.cands.slice(0,3).map(c=>({zug:c.san,bewertung_weiss:fmtW(c.v),folge:narrate(t.fen(),c.pv,5)})),material:`Weiß ${m.w}, Schwarz ${m.b}`,gefaehrdet:hanging(t.fen()),fesselungen:pins(t.fen()).map(p=>p.text)}}},
- {name:'opponent_threats',description:'Zeigt, was die Seite, die gerade NICHT am Zug ist, spielen würde, wenn sie jetzt noch einmal ziehen dürfte – also ihre Drohungen.',
-  inputSchema:{type:'object',properties:{}},
-  async execute(){return threats()}},
- {name:'legal_moves',description:'Listet die legalen Züge der Seite am Zug, optional nur für die Figur auf einem Feld (z. B. "e2").',
-  inputSchema:{type:'object',properties:{square:{type:'string'}}},
-  execute({square}){const o=square?{square:String(square).toLowerCase()}:{};const z=g.moves(o).map(de);const r={am_zug:colorName(g.turn()),zuege:z};if(square&&!z.length){const why=illegalWhy(g);const pz=pins(g.fen()).filter(p=>p.sq===o.square&&p.abs);if(pz.length||why)r.grund=pz.length?pz.map(p=>p.text).join('; '):why}return r}}];
+  out.push(`${de(m.san)} (danach: ${words(a.value,myColor())}): ${say(fen,[m.from+m.to+(m.promotion||''),...(r0?r0.pv:[])],4)}`)}
+ return out.length?`Geprüfte Züge des Schülers auf die im Anliegen genannten Felder (${sqs.join(', ')}), jeweils mit der erwarteten Folge:\n`+out.join('\n'):''}
 async function threats(){if(g.in_check())return{hinweis:'Die Seite am Zug steht im Schach – die Drohung ist das Schach selbst.'};const p=g.fen().split(' ');const opp=p[1]==='w'?'b':'w';p[1]=opp;p[3]='-';const f=p.join(' ');const t=new Chess();if(!t.load(f))return{hinweis:'Nicht bestimmbar.'};
  const base=anaNow(g.fen());const a=await ana(f,{depth:12});const s=opp==='w'?1:-1;
- return{drohende_seite:colorName(opp),drohungen:a.cands.slice(0,3).map(c=>({zug:c.san,folge:c.line.slice(0,4).join(' '),gewinn_fuer_drohende_seite:base?((s*(c.v-base.value))/100).toFixed(1)+' Bauerneinheiten gegenüber jetzt':fmtW(c.v)})),gefaehrdet:hanging(g.fen())}}
+ const gw=v=>{if(isMate(v)&&s*v>0)return'setzt matt';if(!base)return'';const x=s*(v-base.value)/100;return x<.7?'bringt wenig':x<1.8?'gewinnt etwa einen Bauern':x<4.5?'gewinnt etwa eine Figur':'gewinnt viel Material'};
+ const hang=hanging(g.fen());const of=c=>hang.filter(h=>h.startsWith(colorName(c)+':')).map(h=>h.slice(h.indexOf(':')+2));
+ // bei fast gleicher Bewertung zuerst den Schlagzug nennen: für Anfänger die greifbarere Drohung
+ const top=a.cands.slice(0,3),bv=top.length?s*top[0].v:0,cap=c=>/x/.test(c.san)&&bv-s*c.v<=50;top.sort((x,y)=>cap(y)-cap(x));
+ return{drohende_seite:colorName(opp),drohungen:top.map(c=>({zug:c.san,satz:say(f,c.pv,1),gw:gw(c.v)})),bedroht:of(g.turn()),drohend:of(opp)}}
+/* Drohungen als Fakten für die KI: nur der erste Zug jeder Drohung (lange Folgen verleiten zu falschen Schlüssen). */
+function threatFacts(t){if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,am=colorName(g.turn());
+ return[`Drohungen von ${t.drohende_seite} (das würde ${t.drohende_seite} spielen, wenn ${am} jetzt nichts dagegen tut; noch nicht gespielt):`,...t.drohungen.map((d,i)=>`- ${d.satz}${d.gw&&!i?' – '+d.gw:''}`),
+  `Gefährdete Figuren von ${am}${me?' (des Schülers)':''}: ${t.bedroht.join('; ')||'keine'}`,`Gefährdete Figuren von ${t.drohende_seite}${me?' (Chance für den Schüler)':''}: ${t.drohend.join('; ')||'keine'}`].join('\n')}
 function md(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>')}
 let mid=Date.now();
 function push(m){m.id=++mid;if(mode==='train')m.train=true;S.chat.push(m);renderChat();return m}
@@ -495,12 +496,11 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  const setSt=t=>{stBase=t;showSt()};showSt();const tick=setInterval(showSt,1000);
  try{await Promise.race([ana(g.fen()),sleep(5000)])}catch{}
  let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
- if(o.kind==='threat'&&mode==='game')try{const t=await threats();checks='Drohungen der Gegenseite (schon von der Engine geprüft, opponent_threats ist dafür nicht nötig): '+JSON.stringify(t)}catch{}
- const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted)setSt('Coach denkt nach …');
+ if(o.kind==='threat'&&mode==='game')try{checks=threatFacts(await threats())}catch{}
+ const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted)setSt('Coach formuliert …');
  const seen=m.eng&&o.kind!=='mistake'?`\nDer Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine: „${m.eng.replace(/\*\*/g,'')}“. Wiederhole sie nicht, erkläre in 2–4 Sätzen das Warum dahinter.`:'';
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}${seen}`;
- try{const TL={analyse_moves:a=>`prüfe ${mvList(a.moves).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
-  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onStatus:t=>setSt(t),onTool:({name,args})=>setSt((TL[name]||(()=>'prüfe …'))(args)),onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
+ try{const r=await sample(prompt,{signal:my.signal,onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
   const st=r.stats;if(st)m.timing=timing(st,performance.now()-t0,tFirst,tPre,r.model)}
  catch(e){if(my.signal.aborted)m.text=(got?m.text:'')+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
   if(e&&e.stats)m.timing=timing(e.stats,performance.now()-t0,tFirst,tPre,'');
@@ -510,11 +510,9 @@ async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.sile
  m.pending=false;m.status='';asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
 const fs_=x=>(x/1000).toFixed(1).replace('.',',')+' s';
-function timing(st,total,tFirst,tPre,model){const pl=(n,a,b)=>n===1?a:b;
- return`⏱ ${fs_(total)} gesamt${tFirst?` · erstes Wort nach ${fs_(tFirst)}`:''} · Engine vorab ${fs_(tPre)}`+
-  (st.rounds?` · Warteschlange ${fs_(Math.max(0,st.waitMs-st.thinkMs))} · Denken ${fs_(st.thinkMs)} · Schreiben ${fs_(st.writeMs)}`:'')+
-  (st.rounds>1?` · ${st.rounds} Runden`:'')+(st.tools?` · ${st.tools} ${pl(st.tools,'Werkzeug','Werkzeuge')} ${fs_(st.toolMs)}`:'')+
-  (model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
+function timing(st,total,tFirst,tPre,model){
+ return`⏱ ${fs_(total)} gesamt${tFirst?` · erstes Wort nach ${fs_(tFirst)}`:''} · Engine vorab ${fs_(tPre)} · KI bis zur ersten Ausgabe ${fs_(st.waitMs||0)} · Schreiben ${fs_(st.writeMs||0)}`+
+  (st.thoughtTokens!=null?` · Denk-Tokens ${st.thoughtTokens}`:'')+(model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
 /* Antworten der Engine auf die Standard-Knöpfe (ohne KI). Leer, wenn die Engine dazu nichts Sicheres sagen kann. */
 const DEIN={k:'deinem König',q:'deiner Dame',r:'deinem Turm',b:'deinem Läufer',n:'deinem Springer',p:'einem Bauern'};
 async function engineHint(kind){if(mode!=='game')return'';const r=lastRec(),fen=g.fen(),mine=g.turn()===S.color&&!S.over;
@@ -541,7 +539,10 @@ async function engineHint(kind){if(mode!=='game')return'';const r=lastRec(),fen=
   if(!out.length)return'';
   return`Deine Schlagzüge laut Engine: ${out.join(', ')}. ${caps.some(m=>m.from+m.to+(m.promotion||'')===b.move)?'Der beste Zug ist':'Besser als jeder Schlagzug ist'} **${b.san}**.`}
  return''}
-async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;return`${t.drohende_seite} droht vor allem **${t.drohungen[0].zug}** (Folge: ${t.drohungen[0].folge}).${t.gefaehrdet.length?' Achtung: '+t.gefaehrdet.join('; '):''}`}
+async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,d=t.drohungen[0];
+ let x=`${t.drohende_seite} droht vor allem **${d.zug}**${d.gw?` (${d.gw})`:''}.`;
+ if(t.bedroht.length)x+=` ${me?'Achtung, bei dir gefährdet':'Gefährdet bei '+colorName(g.turn())}: ${t.bedroht.join('; ')}.`;
+ if(me&&t.drohend.length)x+=` Deine Chance, beim Gegner gefährdet: ${t.drohend.join('; ')}.`;return x}
 function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
  const fb=r.cls==='chance'?`Hier war ein **Matt in ${r.mate}** möglich, es beginnt mit **${r.best}**. Du stehst trotzdem weiter gut.`:`Nach ${r.san} hat dein Gegner **${r.reply}** (Folge: ${r.replyLine}). Besser war **${r.best}**.`;
  const m=push({who:'coach',kind:'mistake',ply,cls:r.cls,label:`${r.no} ${r.san}`,text:fb,fb});saveGame();if(!sample)return;
@@ -550,9 +551,9 @@ function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
  if(r.cls==='chance'&&prev&&!(isMate(prev.after)&&s*prev.after>0))what+=' Das Matt ist erst durch den letzten Zug des Gegners entstanden; sag das in einem Halbsatz.';
  const again=n>1?`\nDas ist sein ${n}. Versuch an dieser Stelle, die Idee von ${r.best} kennt er schon. Antworte in 1–2 Sätzen mit einem neuen Blickwinkel, zum Beispiel einer Frage, die er sich vor dem Zug stellen soll.`:'';
  const q=`[Automatische Meldung der App] Der Schüler hat gerade ${r.no} ${r.san} gespielt. ${what}${r.theme?` Fehlerart: ${THEMES[r.theme][0]}.`:''}
-Besser war ${r.best} (danach: ${words(r.before,S.color)}). Folge: ${r.bestNarr}
-Stärkste Antwort des Gegners auf ${r.san} (er hat noch NICHT gezogen; danach: ${words(r.after,S.color)}): ${r.replyNarr}${again}
-${n>1?'':`Erkläre in 2–4 Sätzen, was an ${r.san} das Problem ist und welche Idee hinter ${r.best} steckt. `}Stütze dich nur auf diese Folgen, die Stellungsangaben und Züge, die du mit analyse_moves geprüft hast (Alternativen zum Zug des Schülers: ab="vor_letztem_zug").
+Besser war ${r.best} (danach: ${words(r.before,S.color)}). Folge: ${r.bestSay||r.bestNarr}
+Stärkste Antwort des Gegners auf ${r.san} (er hat noch NICHT gezogen; danach: ${words(r.after,S.color)}): ${r.replySay||r.replyNarr}${again}
+${n>1?'':`Erkläre in 2–4 Sätzen, was an ${r.san} das Problem ist und welche Idee hinter ${r.best} steckt. `}Stütze dich nur auf diese Folgen und die Stellungsangaben.
 Der Schüler sieht direkt über deiner Antwort schon diesen Hinweis der App: „${fb.replace(/\*\*/g,'')}“. Wiederhole ihn nicht, erkläre das Warum.`;
  m.eng=fb;m.text='';ask(q,{silent:true,msg:m,kind:'mistake'})}
 const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut oder schlecht daran, und was wäre besser gewesen?'],
@@ -604,7 +605,7 @@ function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const 
   :`Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat. Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`;
  const row=$('modelRow');row.hidden=!act;if(!act)return;
  const fill=c=>{const sel=$('modelSel');sel.textContent='';const ch=Array.isArray(c.choices)?c.choices:[];const list=ch.length?ch:[c.model];
-  for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen)':n===ZLLM.LITE_GEMINI?' (schnell, ungenauer)':/-pro/.test(n)?' (gründlich, langsamer)':'');sel.appendChild(op)}
+  for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen, schnell)':ZLLM.slow&&ZLLM.slow(n)?' (oft sehr langsam)':'');sel.appendChild(op)}
   sel.value=c.model};
  if(Array.isArray(c.choices)&&c.choices.length)fill(c);else if(ZLLM.ensureChoices)ZLLM.ensureChoices().then(fill).catch(()=>fill(c));else fill(c)}
 $('modelSel').onchange=()=>{ZLLM.setModel($('modelSel').value);sample=ZLLM.makeSample();syncKey();sys(`Coach-Modell: ${$('modelSel').value}.`)};
