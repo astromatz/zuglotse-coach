@@ -12,7 +12,7 @@ Ergänzung zur Original-App `astromatz/zuglotse`, **ersetzt sie nicht**.
 ## Arbeitsregeln mit Mathias
 - Deutsch. Kritischer Berater, kein Ja-Sager: unbequeme Wahrheit zuerst, kein Lob, Schlüsse mit [Wahrscheinlich], Lücken mit [Vermutung] markieren.
 - Ablauf je Änderung: Vorschlag → Mathias stimmt zu → Branch (die Cloud-Sitzung gibt meist einen Namen `claude/<zufall>` vor, der gilt) → testen → pushen → **erst nach ausdrücklichem „übernimm in main“ mergen** (ff-only). Ohne Freigabe nie nach main.
-- Commits als `astromatz <astromatz@users.noreply.github.com>`, mit den Co-Authored-By/Claude-Session-Zeilen.
+- Commits: Ein Hook der Cloud-Umgebung verlangt seit 12.12. `Claude <noreply@anthropic.com>` (signiert, sonst „Unverified“); frühere Commits liefen als `astromatz`. Mit Co-Authored-By/Claude-Session-Zeilen.
 - Bei Änderung an `llm.js` die Cache-Nummer in `index.html` hochzählen (`llm.js?v=9` → `v=10`), sonst lädt der Browser alten Code.
 - Die Cloud-Sitzung erreicht `astromatz.github.io` nicht. Ob eine Version live ist, prüft Mathias (Quelltext ganz unten: `llm.js?v=N`). Screenshots von Mathias zuerst darauf prüfen, ob sie schon die neue Version zeigen (am 12.12. kam einer von der alten).
 
@@ -67,10 +67,21 @@ Anlass: Mathias hält den Weg für eine Sackgasse. Die letzten 8 Commits haben a
 
 Befunde:
 - Prompt gemessen (Testpartie, „Tauschen?“/„Was droht?“): 3 900–4 600 Zeichen + 1 000 Zeichen Werkzeugbeschreibung, grob 1 500 Tokens. Kandidat 3 (langer Prompt) ist damit praktisch raus.
-- `gemini-flash-latest` zeigt laut Drittquellen derzeit auf Gemini 3.8 Flash. Dort gibt es laut Googles Tabelle (nur aus zweiter Hand gelesen) kein `minimal`; genau deshalb fiel die App auf `low`. `low` denkt weiter, Dritte messen dabei Tausende Denk-Tokens. 22–28 s bei ~1 s Schreiben passen zu 2 000–4 000 verdeckten Denk-Tokens. → Hauptursache [Wahrscheinlich] verdecktes Denken, nicht Warteschlange.
-- Die App liest `usageMetadata.thoughtsTokenCount` nicht aus. „Denken 0,0 s“ war deshalb kein Beleg. Mit diesem Feld ist die Frage ohne Messknopf klärbar.
-- Unser Prompt lädt zum Denken ein („Rate nie“, „prüfe mit analyse_moves“, „zähle Angreifer“).
-- Korrektur: Die Cloud-Sitzung erreicht `generativelanguage.googleapis.com` (ohne Schlüssel antwortet Google selbst mit 403). Mit Mathias' Schlüssel (sicheres Formular, nie im Chat) kann Claude direkt messen.
+- ~~These „verdecktes Denken“~~ **durch Messung widerlegt** (siehe unten). „Denken 0,0 s“ in der Zeitzeile stimmte.
+- Die Cloud-Sitzung erreicht `generativelanguage.googleapis.com`. Mathias' Schlüssel liegt seit 12.12. als Netzwerk-Geheimnis in der Cloud-Umgebung (Header `Authorization: Bearer`; funktioniert nur über Googles OpenAI-kompatible Schnittstelle `/v1beta/openai/…`, die native Schnittstelle lehnt Bearer-Schlüssel ab). Löschbar in den Umgebungseinstellungen.
+- Verfügbar für den Schlüssel (Auszug): `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest`, `gemini-flash-lite-latest`. Gemini 2.5 ist für neue Nutzer gesperrt (404).
+
+**Messung 12.12. (aus der Cloud, US-Rechenzentrum, Gratis-Stufe, Testpartie):**
+| Aufbau | erstes Wort | Denk-Tokens |
+|---|---|---|
+| „Sag kurz Hallo.“ – flash-latest / 3.8 / 3.6 Flash | 15–37 s, einmal 503 „high demand“ | 0–~200 |
+| „Sag kurz Hallo.“ – 3.5-flash-lite, 3.1-flash-lite, flash-lite-latest | 0,4–1,0 s | 0 |
+| Coach heute (flash-latest, `low`, Werkzeuge) „Tauschen?“/„Was droht?“ | 20–36 s, einmal 503 | 0 |
+| Variante A (Flash-Lite, `minimal`, kurzer Prompt, ohne Werkzeuge) | 0,5–1,3 s (ganze Antwort ~1 s) | 0 |
+| Flash-Lite mit heutigem Prompt + Werkzeugen | 0,4–0,7 s (rief keine Werkzeuge auf) | 0 |
+
+- **Ursache der 22–28 s: Auslastung/Warteschlange der Flash-Modelle**, nicht Denken, nicht Prompt, nicht Werkzeuge. Derselbe Schlüssel ist mit Flash-Lite ~30× schneller.
+- **Preis: Qualität.** Flash (heute) schrieb in beiden Fällen schachlich richtig (Sxf7 Kxf7 Df3+ greift Sd5 doppelt an; Sg5 hängt). Flash-Lite in 3 von 6 Beispielen mit Fehlern: „Sxf7 setzt den König ins Schach“ (falsch), „bedroht deinen Springer auf c3“ (gibt es nicht, kam aus der Drohfolge „Sd4 Sc3 Dxg5“), einmal alles fett. Stichprobe klein.
 - Schachstudio (`schachstudio-…chatgpt.site`, steht in der Netzfreigabe): keine Engine, keine API. Das Brett speichert die Stellung, ChatGPT im parallelen Chat ist der Coach, dazu „Stellung für Chat kopieren“.
 
 Kernproblem: Das Sprachmodell wird als Schach-Denker benutzt (Werkzeuge, Wahrheitsregeln). Rechnen kann die Engine; die KI soll nur noch formulieren.
@@ -79,10 +90,10 @@ Optionen:
 - **A (Empfehlung) „Engine denkt, KI formuliert“:** ein Aufruf, keine Werkzeuge, Modell mit `minimal` (aktuelles Flash-Lite), kurzer Prompt nur mit den Fakten zur Frage. Freie Fragen: Züge aus dem Fragetext vorab von der Engine prüfen (`moveChecks` erweitern). Zeitzeile zeigt Denk-Tokens. Erwartung erstes Wort 1–3 s [Vermutung].
 - **B „Regel-Coach“:** Erklärungen aus Mustern, ohne KI. Als Unterbau sinnvoll, als Ersatz zu aufwendig und zu hölzern.
 - **C „Übergabe an Chat-App“:** Knopf kopiert einen geprüften Stellungsbericht für Claude/ChatGPT. Ergänzung für Tiefenfragen, kein Live-Coach.
-- Abbruchkriterium für A: Denk-Tokens ~0, erstes Wort aber weiter >10 s → dann liegt es an der Gratis-Stufe, nicht am Ansatz → KI-Erklärung nur auf Klick oder OpenAI `gpt-4.1-mini`.
-- Optional vorher Schritt 0: Claude misst hier mit Mathias' Schlüssel (heutiger Aufbau gegen A, je 5×: Denk-Tokens, erstes Wort, Textqualität).
+- Nach der Messung: A bleibt richtig, Schwerpunkt verschiebt sich von „Denken abschalten“ zu **„Flash-Lite + Fakten so vorkauen, dass Lite nichts falsch ableiten kann“** (Fakten als fertige Sätze statt roher Zugfolgen; Drohungen ohne Folgezüge des Schülers; Format-Regel gegen Fettdruck).
+- Sofort ohne Code möglich: Mathias wählt in ⚙︎ das Modell `gemini-flash-lite-latest` und prüft Tempo und Fehler auf dem iPhone.
 
-Offen: Mathias entscheidet A/B/C und ob Schritt 0 vorher.
+Offen: Mathias entscheidet über Variante A (Umbau auf Flash-Lite mit vorgekauten Fakten).
 
 ## Nächste Schritte der 1. Sitzung (überholt durch die Neubewertung oben)
 1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
