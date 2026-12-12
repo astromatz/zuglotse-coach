@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Gemini, OpenAI und Claude live und von Mathias bestätigt)
+# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse (Import Chess.com/PGN) gebaut, wartet auf Übernahme)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -110,6 +110,23 @@ Optionen:
 - **Umgesetzt und live (main `9e38a31`, `llm.js?v=11`, PR #2 und #3), von Mathias mit echten Schlüsseln bestätigt:** Claude als dritter Anbieter (Standard `claude-haiku-5-5`, Denken aus + Stufe low, Kette bei 400), Schlüssel je Anbieter in `zlc_keys` (Claude nie in `zuglotse_ai_v1`), Tipp auf Anbieter schaltet um, wenn dessen Schlüssel gespeichert ist. `zlc_ai` v3: `{provider, v, per:{<anbieter>:{model, choices}}}`. OpenAI: `reasoning_effort` none → minimal → low, je Modell gemerkt (`zlc_reason_<model>`). 34 Browserprüfungen grün (Anbieter simuliert). Dazu Hilfe „Wie komme ich an einen Schlüssel?“ in den Einstellungen (Commit `87c81cf`).
 - **3. Sitzung 12.12.:** Mathias meldet, OpenAI und Claude funktionieren live mit echten Schlüsseln (Anfrage, CORS, Antwort). Mathias: „Alle Anbieter antworten schnell.“ Zahlen (erstes Wort) für `gpt-4.1-mini` und `claude-haiku-5-5` liegen nicht vor; Schlüssel-Link nicht einzeln bestätigt. README-Satz „noch nicht mit echtem Schlüssel gemessen“ korrigiert auf Branch `claude/readme-gpt-claude` (Commits `91aae21` + Nachtrag), **noch NICHT in main**, wartet auf Mathias' Freigabe.
 - Lehre aus Gemini: Tempo hängt am Modell/Anbieter-Auslastung, nicht an unserem Code → jedes neue Standardmodell mit echtem Schlüssel messen (Formular `request_credential`, Schlüssel liegt dann als Netzwerk-Geheimnis in der Umgebung).
+
+## Partie-Analyse: Import von Chess.com oder PGN (3. Sitzung, 12.12.)
+**Branch `claude/coach-import`, Commit `8af50cd`, noch NICHT in main.** Schritt 1 des mit Mathias abgestimmten Plans.
+- Neuer Modus `review` nach dem Muster des Fehler-Trainings: eigener Zustand `R`, eigener Chat `R.chat`, `saveGame()` ist im Review gesperrt. Die Live-Partie `S` wird nie angefasst (Test vergleicht `zlc_game`). Der früher erwogene Tausch von `S` wurde bewusst verworfen (asynchrone Reste der Live-Partie hätten hineingeschrieben).
+- `classify(m,aB,aA,fenB,color=S.color,no=null)` und `themeOf(...,color=S.color)`: Farbe/Zugnummer als Parameter, Standard wie bisher. `myColor()` kennt `review`.
+- Analyse: `ana()` mit denselben Einstellungen wie die Partie (Tiefe 12, 4 Varianten), markierte Züge (Patzer/Fehler/Chance) vor Anzeige mit Tiefe 14 bestätigt; Reihenfolge `nextJob()`: angezeigte Stellung → Bestätigungen → der Reihe nach. Ergebnisse je Stellung kompakt in `zlc_imp.games[].ev` ({v, c:[[uci,v]×4], p:[pv×3], d}), Urteile werden daraus berechnet (`recR`). Max. 20 Partien, Speichern gedrosselt (1,5 s) und bei `visibilitychange`.
+- Messung (Container, Byrne–Fischer 1956, 82 Halbzüge): ganze Partie 12 s bei Tiefe 12/4 Varianten; Tiefe 14 je Stellung 0,4–2,5 s. Testpartie (14 Halbzüge) 4,5–5 s. iPhone ungemessen.
+- UI: Symbol (Kurve) in der Kopfzeile; Import-Blatt `#imp` mit Reitern Chess.com / PGN; Verlaufskurve `#graph` statt Bewertungsleiste; ◀ (`bUndo` umgewidmet) ▶ (`bNext`), Wischen, Pfeiltasten, Tippen in Zugleiste/Kurve; Knöpfe `RCHIPS` Warum? / Bester Zug? / Fehler › / Beenden (passt einzeilig ab 375 px); KI nur auf Klick, Engine-Antwort zuerst (`reviewHint`), Prompt `reviewContext` ohne Benutzernamen, mit tatsächlichem Verlauf.
+- Schmale Bildschirme: ab ≤440 px zeigt die Kopfzeile nur „Zuglotse“ (sonst quetschte das dritte Symbol die Statuszeile), im Review ≤480 px gar keinen Namen.
+- Chess.com: `api.chess.com/pub/player/<name>/games/archives`, letzter Monat, bei <20 Partien auch der davor; Varianten ausgegraut; Fehlermeldungen 404/429/Netz mit Sprung zu PGN. **CORS nur vermutet, nicht live geprüft** (Cloud-Sitzung erreicht api.chess.com nicht).
+- Tests: `tests/import.test.mjs` 46 Prüfungen grün, `tests/coach.test.mjs` 34 grün.
+- Ungeprüft: echter Abruf bei Chess.com (CORS), Tempo auf dem iPhone, Zwischenablage auf iOS, Wischen auf echtem Touch-Gerät.
+
+### Nächste Schritte
+1. **Mathias:** `claude/coach-import` übernehmen und auf dem iPhone testen: Kurven-Symbol → Benutzername → Partie antippen. Erkennungsmerkmal: drittes Symbol (Kurve) oben rechts.
+2. **Claude, Schritt 2 (nach Freigabe):** eigene Fehler aus Importen ins Fehler-Training (höchstens 3 je Partie, schwerste zuerst, weil `P.puzzles` bei 80 die ältesten löscht); eigene Zeile „Chess.com-Partien“ im Fortschritt.
+3. Später: „Ab hier gegen die Engine weiterspielen“; Zeitnot-Analyse aus `%clk`.
 
 ## Nächste Schritte (3. Sitzung)
 1. **Mathias:** `claude/readme-gpt-claude` übernehmen (reine README-Änderung, kein Code).
