@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026)
+# Handover: Zuglotse Coach (Stand 12.12.2026, ergänzt in der 2. Sitzung: Neubewertung des KI-Ansatzes)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -62,7 +62,29 @@ Kandidaten für die 22–28 s:
 2. Kostenlose Stufe des Schlüssels wird nachrangig bedient. [Vermutung]
 3. Werkzeug-Deklarationen oder langer Prompt verlangsamen die Anfrage. [Vermutung]
 
-## Nächste Schritte (vorgeschlagen, noch nicht freigegeben)
+## Neubewertung „API-Ansatz radikal überdenken“ (2. Sitzung 12.12.) – Entscheidung offen
+Anlass: Mathias hält den Weg für eine Sackgasse. Die letzten 8 Commits haben alle an Symptomen gedreht (Frist 12→45 s, Ersatzmodell, Wiederholungen, Denkstufen-Kette, Zeitzeile).
+
+Befunde:
+- Prompt gemessen (Testpartie, „Tauschen?“/„Was droht?“): 3 900–4 600 Zeichen + 1 000 Zeichen Werkzeugbeschreibung, grob 1 500 Tokens. Kandidat 3 (langer Prompt) ist damit praktisch raus.
+- `gemini-flash-latest` zeigt laut Drittquellen derzeit auf Gemini 3.8 Flash. Dort gibt es laut Googles Tabelle (nur aus zweiter Hand gelesen) kein `minimal`; genau deshalb fiel die App auf `low`. `low` denkt weiter, Dritte messen dabei Tausende Denk-Tokens. 22–28 s bei ~1 s Schreiben passen zu 2 000–4 000 verdeckten Denk-Tokens. → Hauptursache [Wahrscheinlich] verdecktes Denken, nicht Warteschlange.
+- Die App liest `usageMetadata.thoughtsTokenCount` nicht aus. „Denken 0,0 s“ war deshalb kein Beleg. Mit diesem Feld ist die Frage ohne Messknopf klärbar.
+- Unser Prompt lädt zum Denken ein („Rate nie“, „prüfe mit analyse_moves“, „zähle Angreifer“).
+- Korrektur: Die Cloud-Sitzung erreicht `generativelanguage.googleapis.com` (ohne Schlüssel antwortet Google selbst mit 403). Mit Mathias' Schlüssel (sicheres Formular, nie im Chat) kann Claude direkt messen.
+- Schachstudio (`schachstudio-…chatgpt.site`, steht in der Netzfreigabe): keine Engine, keine API. Das Brett speichert die Stellung, ChatGPT im parallelen Chat ist der Coach, dazu „Stellung für Chat kopieren“.
+
+Kernproblem: Das Sprachmodell wird als Schach-Denker benutzt (Werkzeuge, Wahrheitsregeln). Rechnen kann die Engine; die KI soll nur noch formulieren.
+
+Optionen:
+- **A (Empfehlung) „Engine denkt, KI formuliert“:** ein Aufruf, keine Werkzeuge, Modell mit `minimal` (aktuelles Flash-Lite), kurzer Prompt nur mit den Fakten zur Frage. Freie Fragen: Züge aus dem Fragetext vorab von der Engine prüfen (`moveChecks` erweitern). Zeitzeile zeigt Denk-Tokens. Erwartung erstes Wort 1–3 s [Vermutung].
+- **B „Regel-Coach“:** Erklärungen aus Mustern, ohne KI. Als Unterbau sinnvoll, als Ersatz zu aufwendig und zu hölzern.
+- **C „Übergabe an Chat-App“:** Knopf kopiert einen geprüften Stellungsbericht für Claude/ChatGPT. Ergänzung für Tiefenfragen, kein Live-Coach.
+- Abbruchkriterium für A: Denk-Tokens ~0, erstes Wort aber weiter >10 s → dann liegt es an der Gratis-Stufe, nicht am Ansatz → KI-Erklärung nur auf Klick oder OpenAI `gpt-4.1-mini`.
+- Optional vorher Schritt 0: Claude misst hier mit Mathias' Schlüssel (heutiger Aufbau gegen A, je 5×: Denk-Tokens, erstes Wort, Textqualität).
+
+Offen: Mathias entscheidet A/B/C und ob Schritt 0 vorher.
+
+## Nächste Schritte der 1. Sitzung (überholt durch die Neubewertung oben)
 1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
 2. **Kleine Korrekturen (Claude, nach Freigabe):**
    - `threatText()`: trennen in „Bei dir gefährdet“ und „Beim Gegner ungedeckt (deine Chance)“. Heute steht z. B. „Achtung: Schwarz: Bauer d4 … (ungedeckt)“ unter Achtung, obwohl es eine Chance für Weiß ist.
@@ -76,4 +98,4 @@ Weitere Ideen, nicht besprochen: Knöpfe im Fehler-Training ebenfalls „Engine 
 - `python3 -m http.server 8765` im Repo-Ordner, dann `node tests/coach.test.mjs` (Playwright ist in der Cloud-Sitzung vorinstalliert).
 - Der Test lädt eine Partie (1.e4 e5 2.Sf3 Sc6 3.Lc4 Sf6 4.Sg5 d5 5.exd5 Sxd5) per localStorage und simuliert Gemini über `page.route`.
 - Geprüft: alle Engine-Knöpfe ohne Schlüssel, Pfeil bei „Bester Zug?“, Löschen von `zlc_busy`, Engine-Antwort sofort bei laufender KI, Sekunden im Status, genau eine Anfrage pro Frage, 503 ohne Wiederholung, 45-s-Grenze (mit `page.clock` auf einer leeren Seite, die nur `llm.js` lädt).
-- Nicht automatisch getestet: Patzer-Ablauf nach dem Umbau, OpenAI-Pfad (nur Syntax), echtes Gemini (Cloud-Sitzung erreicht Google nicht).
+- Nicht automatisch getestet: Patzer-Ablauf nach dem Umbau, OpenAI-Pfad (nur Syntax), echtes Gemini (der Host ist aus der Cloud-Sitzung erreichbar, gemessen werden kann nur mit Mathias' Schlüssel).
