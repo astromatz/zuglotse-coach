@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse live seit PR #5, Live-Test durch Mathias offen)
+# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse live seit PR #5, von Mathias live bestätigt)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -121,7 +121,8 @@ Optionen:
 - Schmale Bildschirme: ab ≤440 px zeigt die Kopfzeile nur „Zuglotse“ (sonst quetschte das dritte Symbol die Statuszeile), im Review ≤480 px gar keinen Namen.
 - Chess.com: `api.chess.com/pub/player/<name>/games/archives`, letzter Monat, bei <20 Partien auch der davor; Varianten ausgegraut; Fehlermeldungen 404/429/Netz mit Sprung zu PGN. **CORS nur vermutet, nicht live geprüft** (Cloud-Sitzung erreicht api.chess.com nicht).
 - Tests: `tests/import.test.mjs` 46 Prüfungen grün, `tests/coach.test.mjs` 34 grün.
-- Ungeprüft: echter Abruf bei Chess.com (CORS), Tempo auf dem iPhone, Zwischenablage auf iOS, Wischen auf echtem Touch-Gerät.
+- **Live-Test Mathias 12.12.: erfolgreich.** Abruf bei Chess.com funktioniert aus dem Browser (CORS damit belegt). Analyse auf dem iPhone 5 s (kurze) bis 15 s (lange Partien).
+- Ungeprüft: Zwischenablage auf iOS (nicht einzeln gemeldet).
 
 ### Nächste Schritte
 1. **Mathias:** `claude/coach-import` übernehmen und auf dem iPhone testen: Kurven-Symbol → Benutzername → Partie antippen. Erkennungsmerkmal: drittes Symbol (Kurve) oben rechts.
