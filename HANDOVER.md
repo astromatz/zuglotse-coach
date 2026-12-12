@@ -1,4 +1,4 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026, 3. Sitzung: Partie-Analyse live seit PR #5, von Mathias live bestätigt)
+# Handover: Zuglotse Coach (Stand 12.12.2026 abends, Ende 3. Sitzung: Partie-Analyse live und bestätigt, nächstes Thema Schritt 2)
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
@@ -112,7 +112,7 @@ Optionen:
 - Lehre aus Gemini: Tempo hängt am Modell/Anbieter-Auslastung, nicht an unserem Code → jedes neue Standardmodell mit echtem Schlüssel messen (Formular `request_credential`, Schlüssel liegt dann als Netzwerk-Geheimnis in der Umgebung).
 
 ## Partie-Analyse: Import von Chess.com oder PGN (3. Sitzung, 12.12.)
-**Live: main `f54a1e9` (PR astromatz/zuglotse-coach#5, auf Mathias' Anweisung gemergt). Vorheriger main-Stand `2496dfb`.** Schritt 1 des mit Mathias abgestimmten Plans.
+**Live seit PR #5, Nachbesserungen PR #6 und #7; main jetzt `f31e992`. Ursprünglich main `f54a1e9` (PR astromatz/zuglotse-coach#5, auf Mathias' Anweisung gemergt). Vorheriger main-Stand `2496dfb`.** Schritt 1 des mit Mathias abgestimmten Plans.
 - Neuer Modus `review` nach dem Muster des Fehler-Trainings: eigener Zustand `R`, eigener Chat `R.chat`, `saveGame()` ist im Review gesperrt. Die Live-Partie `S` wird nie angefasst (Test vergleicht `zlc_game`). Der früher erwogene Tausch von `S` wurde bewusst verworfen (asynchrone Reste der Live-Partie hätten hineingeschrieben).
 - `classify(m,aB,aA,fenB,color=S.color,no=null)` und `themeOf(...,color=S.color)`: Farbe/Zugnummer als Parameter, Standard wie bisher. `myColor()` kennt `review`.
 - Analyse: `ana()` mit denselben Einstellungen wie die Partie (Tiefe 12, 4 Varianten), markierte Züge (Patzer/Fehler/Chance) vor Anzeige mit Tiefe 14 bestätigt; Reihenfolge `nextJob()`: angezeigte Stellung → Bestätigungen → der Reihe nach. Ergebnisse je Stellung kompakt in `zlc_imp.games[].ev` ({v, c:[[uci,v]×4], p:[pv×3], d}), Urteile werden daraus berechnet (`recR`). Max. 20 Partien, Speichern gedrosselt (1,5 s) und bei `visibilitychange`.
@@ -122,10 +122,11 @@ Optionen:
 - Chess.com: `api.chess.com/pub/player/<name>/games/archives`, letzter Monat, bei <20 Partien auch der davor; Varianten ausgegraut; Fehlermeldungen 404/429/Netz mit Sprung zu PGN. **CORS nur vermutet, nicht live geprüft** (Cloud-Sitzung erreicht api.chess.com nicht).
 - Tests: `tests/import.test.mjs` 46 Prüfungen grün, `tests/coach.test.mjs` 34 grün.
 - **Live-Test Mathias 12.12.: erfolgreich.** Abruf bei Chess.com funktioniert aus dem Browser (CORS damit belegt). Analyse auf dem iPhone 5 s (kurze) bis 15 s (lange Partien).
-- Live-Test Wischen: klappt. Zwischenablage: 1. Tipp fügte nichts ein und iOS zoomte (Feld hatte 13 px). Behoben in PR #6 (16 px, Einfügen von Hand startet sofort, Hinweis bei verweigerter Zwischenablage, „Feld leeren“, Feld nach Start leer). Ursache des 1. Fehlversuchs nur vermutet (Zoom störte den Tipp auf „Einfügen“); Live-Test nach PR #6: Zoom weg, aber erster Tipp auf „Aus Zwischenablage“ weiter verweigert, zweiter klappt (Safari-Eigenheit, [Wahrscheinlich]). Langes Tippen → Einfügen startet sofort. Daher PR #7: Knopf entfernt, Hinweis am Feld, „Feld leeren“/„Analysieren“ nur mit Text; CSS-Fehler `.sheet .row` überschrieb `hidden` behoben. Live-Test nach PR #7 offen.
+- Live-Test Wischen: klappt. Zwischenablage: 1. Tipp fügte nichts ein und iOS zoomte (Feld hatte 13 px). Behoben in PR #6 (16 px, Einfügen von Hand startet sofort, Hinweis bei verweigerter Zwischenablage, „Feld leeren“, Feld nach Start leer). Ursache des 1. Fehlversuchs nur vermutet (Zoom störte den Tipp auf „Einfügen“); Live-Test nach PR #6: Zoom weg, aber erster Tipp auf „Aus Zwischenablage“ weiter verweigert, zweiter klappt (Safari-Eigenheit, [Wahrscheinlich]). Langes Tippen → Einfügen startet sofort. Daher PR #7: Knopf entfernt, Hinweis am Feld, „Feld leeren“/„Analysieren“ nur mit Text; CSS-Fehler `.sheet .row` überschrieb `hidden` behoben. **Live-Test nach PR #7 von Mathias bestätigt (12.12. abends).**
 
 ### Nächste Schritte
-1. **Mathias:** `claude/coach-import` übernehmen und auf dem iPhone testen: Kurven-Symbol → Benutzername → Partie antippen. Erkennungsmerkmal: drittes Symbol (Kurve) oben rechts.
+1. ~~Übernehmen und testen~~ erledigt: Import, Analyse (iPhone 5–15 s), Wischen, Einfügen von Hand live bestätigt.
+   **Mathias, optional:** alte Branches löschen (alle `claude/…` außer `claude/handover` stecken in main).
 2. **Claude, Schritt 2 (nach Freigabe):** eigene Fehler aus Importen ins Fehler-Training (höchstens 3 je Partie, schwerste zuerst, weil `P.puzzles` bei 80 die ältesten löscht); eigene Zeile „Chess.com-Partien“ im Fortschritt.
 3. Später: „Ab hier gegen die Engine weiterspielen“; Zeitnot-Analyse aus `%clk`.
 
