@@ -130,7 +130,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .gi .acc{font-weight:700;color:var(--accent);white-space:nowrap}
 .gi .dot{flex:none;width:12px;height:12px;border-radius:50%;border:1px solid var(--mute)}.gi .dot.w{background:var(--wp)}.gi .dot.b{background:var(--bp)}
 .impnote button{margin-top:6px}
-#pgnIn{width:100%;min-height:110px;font:13px/1.4 var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);resize:vertical}
+#pgnIn{width:100%;min-height:110px;font:16px/1.4 var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);resize:vertical}
 @media (max-width:440px){.brand span{display:none}}
 @media (max-width:480px){.app.review .brand{display:none}}
 </style>
@@ -205,6 +205,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  <div id="impPGN" hidden>
   <p class="note">Eine Partie im PGN-Format aus Chess.com, Lichess oder einer anderen Schach-App.</p>
   <textarea id="pgnIn" placeholder="[Event &quot;…&quot;] 1. e4 e5 2. Nf3 …" spellcheck="false" autocapitalize="none" aria-label="PGN der Partie"></textarea>
+  <button class="linkbtn" id="bPgnClr" hidden>Feld leeren</button>
   <div class="row" style="margin-top:8px"><button id="bPaste">Aus Zwischenablage</button><button class="pri" id="bPgn">Analysieren</button></div>
   <div id="pgnSide" hidden><h3>Welche Farbe hattest du?</h3><div class="seg" id="segSide"><button data-c="w">Weiß</button><button data-c="b">Schwarz</button></div></div>
   <div class="note impnote" id="pgnNote"></div>
@@ -816,12 +817,13 @@ function ccOpen(gm){const st=imp.games.find(x=>x.id===gm.url);if(st)return openR
  const col=meIs(gm.white.username,gm.black.username,set.cc)||'w',my=col==='w'?gm.white:gm.black,op=col==='w'?gm.black:gm.white;
  openReview({id:gm.url,src:'cc',url:gm.url,w:{n:gm.white.username,elo:hv(gm.white.rating)},b:{n:gm.black.username,elo:hv(gm.black.rating)},res:p.h.Result||'*',
   term:TERM[my.result==='win'?op.result:my.result]||'',date:(gm.end_time||0)*1000,tc:tcText(gm.time_control,gm.time_class),color:col,start:p.start,moves:p.moves,ev:null,acc:null})}
+function pgnClear(){$('pgnIn').value='';$('pgnSide').hidden=true;impNote('pgnNote','');$('bPgnClr').hidden=true}
 function pgnGo(color){const p=parsePgn($('pgnIn').value);if(p.err){impNote('pgnNote',esc(p.err));return}
  const h=p.h,id=hv(h.Link)||(/^https?:\/\//.test(h.Site||'')?h.Site:'')||'pgn:'+hash((p.start||'')+p.moves.join(''));
- const st=imp.games.find(x=>x.id===id);if(st&&(!color||st.color===color))return openReview(st);
+ const st=imp.games.find(x=>x.id===id);if(st&&(!color||st.color===color)){pgnClear();return openReview(st)}
  const w={n:hv(h.White)||'Weiß',elo:hv(h.WhiteElo)},b={n:hv(h.Black)||'Schwarz',elo:hv(h.BlackElo)};
  const col=color||meIs(w.n,b.n,set.cc);if(!col){$('pgnSide').hidden=false;impNote('pgnNote','Dein Name kommt in der Partie nicht vor. Wähle deine Farbe.');return}
- if(st)imp.games.splice(imp.games.indexOf(st),1);
+ if(st)imp.games.splice(imp.games.indexOf(st),1);pgnClear();
  const d=hv(h.UTCDate)||hv(h.Date),dm=/^(\d{4})\.(\d{2})\.(\d{2})$/.exec(d);
  openReview({id,src:'pgn',url:/^https?:/.test(id)?id:'',w,b,res:h.Result||'*',term:termText(h.Termination),date:dm?Date.UTC(+dm[1],dm[2]-1,+dm[3]):0,tc:tcText(h.TimeControl,''),color:col,start:p.start,moves:p.moves,ev:null,acc:null})}
 function gameRow(o){const b=document.createElement('button');b.className='gi';b.disabled=!!o.off;
@@ -842,9 +844,13 @@ $('bImp').onclick=openImp;$('bImpClose').onclick=()=>{$('imp').hidden=true};$('i
 $('segImp').addEventListener('click',e=>{const b=e.target.closest('button');if(b)impTab(b.dataset.t)});
 $('bCC').onclick=ccLoad;$('ccUser').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ccLoad()}});
 $('bPgn').onclick=()=>pgnGo();$('segSide').addEventListener('click',e=>{const b=e.target.closest('button');if(b)pgnGo(b.dataset.c)});
-$('pgnIn').addEventListener('input',()=>{$('pgnSide').hidden=true;impNote('pgnNote','')});
-$('bPaste').onclick=async()=>{try{const t=await navigator.clipboard.readText();if(!t.trim())throw 0;$('pgnIn').value=t;$('pgnSide').hidden=true;pgnGo()}
- catch{impNote('pgnNote','Die Zwischenablage ließ sich nicht lesen. Tippe lange ins Feld und wähle „Einfügen“.')}};
+$('pgnIn').addEventListener('input',()=>{$('pgnSide').hidden=true;impNote('pgnNote','');$('bPgnClr').hidden=!$('pgnIn').value});
+// Einfügen von Hand (lange tippen → Einfügen): gültige Partie startet ohne weiteren Tipp
+$('pgnIn').addEventListener('paste',()=>setTimeout(()=>{if(!parsePgn($('pgnIn').value).err)pgnGo()},0));
+$('bPgnClr').onclick=()=>{pgnClear();$('pgnIn').focus()};
+$('bPaste').onclick=async()=>{let t='';try{t=navigator.clipboard&&navigator.clipboard.readText?await navigator.clipboard.readText():''}catch{}
+ if(!t.trim()){impNote('pgnNote','Das iPhone hat die Zwischenablage nicht freigegeben. Tippe noch einmal auf „Aus Zwischenablage“ und dann auf „Einfügen“, oder tippe lange ins Feld und wähle „Einfügen“ – die Analyse startet dann von selbst.');return}
+ $('pgnIn').value=t;$('pgnSide').hidden=true;$('bPgnClr').hidden=false;pgnGo()};
 
 /* ---------- Einstellungen ---------- */
 function openSheet(){$('imp').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey()}
