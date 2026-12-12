@@ -1,58 +1,98 @@
-/* Zuglotse Coach – Anbindung an Google Gemini oder OpenAI mit dem eigenen Schlüssel der Nutzer.
+/* Zuglotse Coach – Anbindung an Google Gemini, OpenAI oder Anthropic (Claude) mit dem eigenen Schlüssel der Nutzer.
    Alle Anfragen gehen direkt vom Browser an den gewählten Anbieter, kein Server dazwischen.
-   Der Schlüssel liegt im selben Speicher wie bei Zuglotse (zuglotse_ai_v1), damit man ihn nur einmal einträgt.
+   Schlüssel: je Anbieter in zlc_keys. Gemini- und OpenAI-Schlüssel stehen zusätzlich im gemeinsamen Speicher
+   von Zuglotse (zuglotse_ai_v1), damit man sie nur einmal einträgt. Claude-Schlüssel NIE dort: Zuglotse liest
+   jeden Anbieter außer „openai“ als Gemini und würde den Schlüssel an Google schicken.
    Rollenverteilung: Die Engine rechnet (index.html), die KI formuliert nur die fertigen Fakten.
    Deshalb ein einziger Aufruf pro Frage, keine Werkzeuge, so wenig Nachdenken wie das Modell erlaubt,
    und als Standard ein Flash-Lite-Modell: Die großen Flash-Modelle brauchten in Messungen (12.12.2026)
    15–37 s bis zum ersten Wort, Flash-Lite mit demselben Schlüssel unter 1,5 s. */
 (function () {
-  const KEY_STORE = 'zuglotse_ai_v1';   // gemeinsam mit Zuglotse: {provider, apiKey, model}
-  const COACH_STORE = 'zlc_ai';         // nur Coach: {provider, model, choices, v}, damit Zuglotse sein Modell behält
-  const STORE_V = 2;                    // v2: Standard ist Flash-Lite statt gemini-flash-latest
-  const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI' };
-  const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys' };
-  const DEFAULT_MODEL = { gemini: 'gemini-flash-lite-latest', openai: 'gpt-4.1-mini' };
+  const KEY_STORE = 'zuglotse_ai_v1';   // gemeinsam mit Zuglotse: {provider, apiKey, model}, nur gemini/openai
+  const KEYS = 'zlc_keys';              // nur Coach: {gemini, openai, anthropic}
+  const COACH_STORE = 'zlc_ai';         // nur Coach: {provider, v, per: {<anbieter>: {model, choices}}}
+  const STORE_V = 3;                    // v2: Flash-Lite statt gemini-flash-latest; v3: Modelle je Anbieter
+  const PROVIDERS = ['gemini', 'openai', 'anthropic'];
+  const SHARED = p => p === 'gemini' || p === 'openai';
+  const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI', anthropic: 'Claude' };
+  const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys', anthropic: 'https://platform.claude.com/settings/keys' };
+  const KEY_HINT = { gemini: 'AIza…', openai: 'sk-…', anthropic: 'sk-ant-…' };
+  const DEFAULT_MODEL = { gemini: 'gemini-flash-lite-latest', openai: 'gpt-4.1-mini', anthropic: 'claude-haiku-5-5' };
   const OLD_DEFAULT = 'gemini-flash-latest';
   const LIMIT_MS = 45000;        // so lange höchstens auf eine Coach-Antwort warten (große Modelle sind oft so langsam)
   const TIMEOUT = 20000;         // Modellliste und Schlüsselprüfung
   const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
   const OPENAI = 'https://api.openai.com/v1';
+  const ANTHROPIC = 'https://api.anthropic.com/v1';
 
   const read = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } };
   const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch {} };
   write('zlc_busy', null);       // Rest der früheren Ausweich-Logik
 
-  function load() {
-    const k = read(KEY_STORE) || {};
-    const provider = k.provider === 'openai' ? 'openai' : 'gemini';
-    const apiKey = typeof k.apiKey === 'string' ? k.apiKey.trim() : '';
+  /* Liest alle Speicher, übernimmt ältere Formate und liefert den aktiven Anbieter. */
+  function state() {
+    const z = read(KEY_STORE) || {};
+    const keys = read(KEYS) || {};
     const c = read(COACH_STORE) || {};
-    const same = c.provider === provider;
-    let model = same && typeof c.model === 'string' && c.model ? c.model : DEFAULT_MODEL[provider];
-    const choices = same && Array.isArray(c.choices) ? c.choices : [];
-    // einmalig: wer noch den alten Standard hat, bekommt den schnellen neuen
-    if (same && c.v !== STORE_V) {
-      if (model === OLD_DEFAULT) { model = DEFAULT_MODEL.gemini; if (!choices.includes(model)) choices.unshift(model) }
-      write(COACH_STORE, { provider, model, choices, v: STORE_V });
+    let dirty = false;
+    // Schlüssel aus Zuglotse übernehmen (dort evtl. neu eingetragen)
+    const zp = z.provider === 'openai' ? 'openai' : 'gemini';
+    const zk = typeof z.apiKey === 'string' ? z.apiKey.trim() : '';
+    if (zk && keys[zp] !== zk) { keys[zp] = zk; dirty = true }
+    let per = c.per && typeof c.per === 'object' ? c.per : null;
+    let provider = PROVIDERS.includes(c.provider) ? c.provider : zp;
+    if (c.v !== STORE_V) {
+      per = per || {};
+      // v1/v2: ein Modell für den einen Anbieter
+      if (!c.per && PROVIDERS.includes(c.provider) && typeof c.model === 'string' && c.model) {
+        let model = c.model; const choices = Array.isArray(c.choices) ? c.choices : [];
+        if (c.v !== 2 && model === OLD_DEFAULT) { model = DEFAULT_MODEL.gemini; if (!choices.includes(model)) choices.unshift(model) }
+        per[c.provider] = { model, choices };
+      }
+      dirty = true;
     }
-    return { provider, apiKey, model, choices };
+    per = per || {};
+    if (!keys[provider]) provider = PROVIDERS.find(p => keys[p]) || provider;
+    if (dirty) { write(KEYS, keys); write(COACH_STORE, { provider, v: STORE_V, per }) }
+    return { provider, keys, per };
   }
+  function store(st) { write(KEYS, st.keys); write(COACH_STORE, { provider: st.provider, v: STORE_V, per: st.per }) }
+  function load() {
+    const st = state(), p = st.provider, m = st.per[p] || {};
+    return { provider: p, apiKey: st.keys[p] || '', model: typeof m.model === 'string' && m.model ? m.model : DEFAULT_MODEL[p], choices: Array.isArray(m.choices) ? m.choices : [] };
+  }
+  /* Gespeicherte Schlüssel je Anbieter (für die Einstellungen). */
+  const keyFor = p => state().keys[p] || '';
+  /* Schlüssel speichern und den Anbieter aktiv machen; ohne Schlüssel: diesen Anbieter löschen. */
   function save(provider, apiKey, model, choices) {
-    const old = read(KEY_STORE) || {};
-    if (!apiKey) { write(KEY_STORE, null); write(COACH_STORE, null); return }
+    const st = state(), z = read(KEY_STORE) || {};
+    if (!apiKey) {
+      delete st.keys[provider]; delete st.per[provider];
+      if (SHARED(provider) && (z.provider === 'openai' ? 'openai' : 'gemini') === provider) write(KEY_STORE, null);
+      if (st.provider === provider) st.provider = PROVIDERS.find(p => st.keys[p]) || provider;
+      store(st); return;
+    }
+    st.keys[provider] = apiKey; st.per[provider] = { model, choices: choices || [] }; st.provider = provider;
     // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt
-    write(KEY_STORE, { provider, apiKey, model: old.provider === provider && typeof old.model === 'string' ? old.model : '' });
-    write(COACH_STORE, { provider, model, choices: choices || [], v: STORE_V });
+    if (SHARED(provider)) write(KEY_STORE, { provider, apiKey, model: z.provider === provider && typeof z.model === 'string' ? z.model : '' });
+    store(st);
+  }
+  /* Auf einen Anbieter umschalten, dessen Schlüssel schon gespeichert ist. */
+  function use(provider) {
+    const st = state();
+    if (!st.keys[provider]) return false;
+    st.provider = provider; store(st); return true;
   }
   /* Modell von Hand wählen (Einstellungen). */
   function setModel(model) {
-    const c = load();
-    if (!c.apiKey) return;
-    write(COACH_STORE, { provider: c.provider, model, choices: c.choices, v: STORE_V });
+    const st = state(), p = st.provider;
+    if (!st.keys[p]) return;
+    st.per[p] = { model, choices: (st.per[p] && st.per[p].choices) || [] }; store(st);
   }
   /* Modelle, die für den Coach in Frage kommen (für die Auswahlliste). */
   function usable(provider, names) {
     if (provider === 'gemini') return names.filter(n => /^gemini-.*(flash|pro)/.test(n) && !/tts|image|audio|live|embedding|thinking-exp|computer|robotics/.test(n)).sort();
+    if (provider === 'anthropic') return names.filter(n => /^claude-/.test(n)).sort();
     return names.filter(n => /^(gpt-4\.1|gpt-4o|gpt-5|o\d)/.test(n) && !/audio|realtime|search|transcribe|tts|image|codex|nano|chat-latest|\d{4}-\d\d-\d\d/.test(n)).sort();
   }
   /* Langsam, aber genauer: die großen Flash- und Pro-Modelle (für die Beschriftung in der Auswahl). */
@@ -62,7 +102,7 @@
       const d = await call(provider, `${GEMINI}/models?pageSize=1000`, { headers: headers(provider, apiKey) }, signal);
       return ((d && d.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
     }
-    const d = await call(provider, `${OPENAI}/models`, { headers: headers(provider, apiKey) }, signal);
+    const d = await call(provider, provider === 'anthropic' ? `${ANTHROPIC}/models?limit=1000` : `${OPENAI}/models`, { headers: headers(provider, apiKey) }, signal);
     return ((d && d.data) || []).map(m => String(m.id));
   }
   /* Modellliste nachladen, wenn sie fehlt (Schlüssel wurde vor der Modellauswahl eingetragen). */
@@ -71,7 +111,7 @@
     if (!c.apiKey || c.choices.length) return c;
     const choices = usable(c.provider, await listModels(c.provider, c.apiKey, signal));
     if (!choices.includes(c.model)) choices.unshift(c.model);
-    write(COACH_STORE, { provider: c.provider, model: c.model, choices, v: STORE_V });
+    const st = state(); st.per[c.provider] = { model: c.model, choices }; store(st);
     return load();
   }
 
@@ -91,7 +131,7 @@
     let detail = '';
     try { const b = await res.json(); detail = (b && b.error && b.error.message) || '' } catch {}
     let e;
-    if (res.status === 401 || res.status === 403 || /api key not valid|incorrect api key|invalid api key/i.test(detail))
+    if (res.status === 401 || res.status === 403 || /api key not valid|incorrect api key|invalid api key|invalid x-api-key/i.test(detail))
       e = new LlmError(`Der ${LABEL[provider]}-Schlüssel wurde abgelehnt. Prüfe ihn in den Einstellungen (⚙︎).`, 'auth');
     else if (res.status === 429) e = new LlmError(`${LABEL[provider]} meldet ein erreichtes Limit oder fehlendes Guthaben. Versuch es später nochmal.`, 'rate_limited');
     else if (res.status === 503) e = new LlmError(`${LABEL[provider]} ist gerade überlastet. Das liegt beim Anbieter, nicht an dir – frag bitte gleich nochmal.`, 'busy');
@@ -138,13 +178,17 @@
         if (!line.startsWith('data:')) continue;
         const d = line.slice(5).trim();
         if (d === '[DONE]') return;
-        try { onEvent(JSON.parse(d)) } catch {}
+        let ev; try { ev = JSON.parse(d) } catch { continue }
+        onEvent(ev);
       }
     }
   }
   const headers = (p, key) => p === 'gemini'
     ? { 'Content-Type': 'application/json', 'x-goog-api-key': key }
-    : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
+    : p === 'anthropic'
+      // Anthropic erlaubt Aufrufe direkt aus dem Browser nur mit diesem Kopf (BYOK: der Schlüssel gehört dem Nutzer)
+      ? { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }
+      : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
 
   /* Prüft den Schlüssel und wählt Modell und Auswahlliste. */
   async function verify(provider, apiKey, signal) {
@@ -154,6 +198,9 @@
       const ver = n => parseFloat((n.match(/^gemini-([\d.]+)-/) || [])[1] || 0);
       const lite = names.filter(n => /^gemini-[\d.]+-flash-lite$/.test(n)).sort((a, b) => ver(b) - ver(a));
       model = names.includes(DEFAULT_MODEL.gemini) ? DEFAULT_MODEL.gemini : (lite[0] || names.find(n => n.includes('flash-lite')) || names.find(n => n.includes('flash')) || DEFAULT_MODEL.gemini);
+    } else if (provider === 'anthropic') {
+      const haiku = names.filter(n => /^claude-haiku-\d+(-\d+)?$/.test(n)).sort().reverse();
+      model = names.includes(DEFAULT_MODEL.anthropic) ? DEFAULT_MODEL.anthropic : (haiku[0] || names.find(n => n.includes('haiku')) || names.find(n => n.includes('sonnet')) || DEFAULT_MODEL.anthropic);
     } else {
       model = ['gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o-mini'].find(id => names.includes(id)) || names.find(id => /^gpt-[\d.o]+-mini$/.test(id)) || DEFAULT_MODEL.openai;
     }
@@ -200,29 +247,83 @@
     }
   }
 
-  async function openai(cfg, prompt, o) {
-    const body = { model: cfg.model, messages: [{ role: 'user', content: prompt }], stream: true, stream_options: { include_usage: true } };
-    if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = /^gpt-5/.test(cfg.model) ? 'minimal' : 'low';
-    let text = '', first = 0, usage = null;
-    const t0 = performance.now();
-    try {
-      await request('openai', `${OPENAI}/chat/completions`,
-        { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
-          if (ev && ev.usage) usage = ev.usage;
-          const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
-          if (!d || !d.content) return;
-          if (!first) first = performance.now();
-          text += d.content; if (o.onText) o.onText({ text });
-        }));
-    } finally {
-      const end = performance.now();
-      o.stats.think = body.reasoning_effort || ''; o.stats.waitMs = (first || end) - t0; o.stats.writeMs = first ? end - first : 0;
-      const r = usage && usage.completion_tokens_details && usage.completion_tokens_details.reasoning_tokens;
-      if (r != null) o.stats.thoughtTokens = r;
+  /* Eine Einstellungs-Kette der Reihe nach probieren: Lehnt das Modell eine Stufe mit 400 ab (Text passt zu re),
+     kommt die nächste. Die funktionierende Stufe wird pro Modell gemerkt. */
+  async function chain(key, steps, re, run) {
+    let i = Math.min(steps.length - 1, Math.max(0, +(read(key) || 0)));
+    for (;;) {
+      try { return await run(steps[i]) }
+      catch (e) {
+        if (e.status === 400 && i < steps.length - 1 && re.test(e.detail || '')) { i++; write(key, i); continue }
+        throw e;
+      }
     }
-    text = text.trim();
-    if (!text) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
-    return text;
+  }
+
+  // gpt-5.1 und neuer kennen „none“, gpt-5 nur „minimal“, o-Modelle nur „low“
+  const OA_REASON = ['none', 'minimal', 'low', null];
+  async function openai(cfg, prompt, o) {
+    const reasoning = /^(gpt-5|o\d)/.test(cfg.model);
+    const steps = reasoning ? (/^o\d/.test(cfg.model) ? ['low', null] : OA_REASON) : [null];
+    return chain('zlc_reason_' + cfg.model, steps, /reasoning/i, async effort => {
+      const body = { model: cfg.model, messages: [{ role: 'user', content: prompt }], stream: true, stream_options: { include_usage: true } };
+      if (effort) body.reasoning_effort = effort;
+      let text = '', first = 0, usage = null;
+      const t0 = performance.now();
+      try {
+        await request('openai', `${OPENAI}/chat/completions`,
+          { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
+            if (ev && ev.usage) usage = ev.usage;
+            const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
+            if (!d || !d.content) return;
+            if (!first) first = performance.now();
+            text += d.content; if (o.onText) o.onText({ text });
+          }));
+      } finally {
+        const end = performance.now();
+        o.stats.think = effort || ''; o.stats.waitMs = (first || end) - t0; o.stats.writeMs = first ? end - first : 0;
+        const r = usage && usage.completion_tokens_details && usage.completion_tokens_details.reasoning_tokens;
+        if (r != null) o.stats.thoughtTokens = r;
+      }
+      text = text.trim();
+      if (!text) throw new LlmError('OpenAI hat keine Antwort geliefert.', 'empty');
+      return text;
+    });
+  }
+
+  /* Claude: so wenig Nachdenken wie das Modell erlaubt. Haiku 5.5 nimmt „aus“ + niedrige Stufe; Sonnet/Opus 5.5
+     lassen sich nicht abschalten (dann nur niedrige Stufe); ältere Modelle kennen die Stufe nicht. */
+  const AN_THINK = [
+    { thinking: { type: 'disabled' }, output_config: { effort: 'low' } },
+    { output_config: { effort: 'low' } },
+    { thinking: { type: 'disabled' } },
+    {},
+  ];
+  const anName = t => [t.thinking ? 'aus' : '', t.output_config ? t.output_config.effort : ''].filter(Boolean).join(' · ') || 'Standard';
+  async function anthropic(cfg, prompt, o) {
+    return chain('zlc_anthink_' + cfg.model, AN_THINK, /think|effort|output_config/i, async t => {
+      const body = { model: cfg.model, max_tokens: 2048, stream: true, messages: [{ role: 'user', content: prompt }], ...t };
+      let text = '', first = 0, outTok = null, stop = '';
+      const t0 = performance.now();
+      try {
+        await request('anthropic', `${ANTHROPIC}/messages`,
+          { method: 'POST', headers: headers('anthropic', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
+            if (!ev) return;
+            if (ev.type === 'error') throw new LlmError(`Claude hat die Antwort abgebrochen${ev.error && ev.error.type === 'overloaded_error' ? ' (überlastet)' : ''}. Frag bitte gleich nochmal.`, 'busy');
+            if (ev.type === 'message_delta') { if (ev.usage) outTok = ev.usage.output_tokens; if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason }
+            if (ev.type !== 'content_block_delta' || !ev.delta || ev.delta.type !== 'text_delta' || !ev.delta.text) return;
+            if (!first) first = performance.now();
+            text += ev.delta.text; if (o.onText) o.onText({ text });
+          }));
+      } finally {
+        const end = performance.now();
+        o.stats.think = anName(t); o.stats.waitMs = (first || end) - t0; o.stats.writeMs = first ? end - first : 0;
+        if (outTok != null) o.stats.outTokens = outTok;
+      }
+      text = text.trim();
+      if (!text) throw new LlmError(stop === 'refusal' ? 'Claude hat die Antwort abgelehnt.' : 'Claude hat keine Antwort geliefert.', 'empty');
+      return text;
+    });
   }
 
   /* sample(prompt, {signal, onText}) -> {text, stats, model}
@@ -234,7 +335,7 @@
       const d = deadline(o.signal, LIMIT_MS);
       const stats = { waitMs: 0, writeMs: 0, think: '', thoughtTokens: null };
       try {
-        const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, { ...o, signal: d.signal, stats });
+        const text = await ({ gemini, openai, anthropic })[cfg.provider](cfg, prompt, { ...o, signal: d.signal, stats });
         return { text, stats, model: cfg.model };
       } catch (e) {
         let x = e;
@@ -246,5 +347,5 @@
     };
   }
 
-  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, slow, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI: DEFAULT_MODEL.gemini, LIMIT_MS };
+  window.ZLLM = { load, save, use, keyFor, verify, setModel, ensureChoices, makeSample, slow, LABEL, KEY_URL, KEY_HINT, DEFAULT_MODEL, PROVIDERS, LITE_GEMINI: DEFAULT_MODEL.gemini, LIMIT_MS };
 })();

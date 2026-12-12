@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Zuglotse Coach</title>
-<meta name="description" content="Schach gegen eine einstellbare Engine spielen, mit Coach-Chat, Fehler-Training und Fortschritt. Läuft im Browser, KI-Coach mit eigenem Gemini- oder OpenAI-Schlüssel.">
+<meta name="description" content="Schach gegen eine einstellbare Engine spielen, mit Coach-Chat, Fehler-Training und Fortschritt. Läuft im Browser, KI-Coach mit eigenem Gemini-, OpenAI- oder Claude-Schlüssel.">
 <link rel="stylesheet" href="pieces.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
 <style>
@@ -109,13 +109,15 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .kpi{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.kpi b{display:block;font-size:20px;line-height:1.2}.kpi span{display:block;color:var(--mute);font-size:12.5px;line-height:1.3}
 .spark{display:flex;align-items:flex-end;gap:3px;height:44px;border-bottom:1px solid var(--line)}.spark i{flex:1;max-width:28px;background:var(--accent);border-radius:3px 3px 0 0;opacity:.85}
 .themes{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:14px}.themes li{display:flex;justify-content:space-between;gap:8px}.themes small{color:var(--mute);white-space:nowrap}
+.help{margin:10px 0 0;font-size:13px}.help summary{cursor:pointer;color:var(--accent);min-height:36px;display:flex;align-items:center}
+.help ol{margin:4px 0 8px;padding-left:20px}.help li{margin:3px 0}.help h4{margin:10px 0 2px;font-size:13px}.help p{margin:4px 0}.help a{color:var(--accent)}
 .linkbtn{background:none;border:0;color:var(--mute);text-decoration:underline;padding:4px 0;min-height:36px}
 .strip>*{flex:none}
 @media (max-width:480px){.top{gap:6px;padding-inline:10px}.brand{font-size:17px}.sub{white-space:normal;font-size:12.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
 @media (max-width:420px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js?v=10"></script>
+<script src="llm.js?v=11"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -147,11 +149,28 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  <label class="tog"><input type="checkbox" id="optEval" checked> Bewertungsleiste anzeigen</label>
  <label class="tog"><input type="checkbox" id="optTimes"> Antwortzeiten des Coachs anzeigen</label>
  <h3>KI-Coach (eigener Schlüssel)</h3>
- <div class="seg" id="segProv"><button data-p="gemini">Google Gemini</button><button data-p="openai">OpenAI</button></div>
+ <div class="seg" id="segProv"><button data-p="gemini">Google Gemini</button><button data-p="openai">OpenAI</button><button data-p="anthropic">Claude</button></div>
  <div class="keyrow"><input id="apiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" aria-label="API-Schlüssel"><button class="pri" id="bKey">Prüfen</button></div>
  <div class="keyrow" id="modelRow" hidden><select id="modelSel" aria-label="KI-Modell"></select></div>
  <p class="note" id="keyNote"></p>
  <button class="linkbtn" id="bKeyDel" hidden>Schlüssel löschen</button>
+ <details class="help" id="keyHelp"><summary>Wie komme ich an einen Schlüssel?</summary>
+  <p>Kostenlos geht es nur mit <b>Google Gemini</b>. OpenAI und Claude rechnen jede Anfrage ab, dort zahlt man vorab ein Guthaben ein. Eine Coach-Antwort kostet bei den voreingestellten kleinen Modellen nur einen Bruchteil eines Cents.</p>
+  <h4>Google Gemini (kostenlos)</h4>
+  <ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> öffnen und mit einem Google-Konto anmelden.</li>
+   <li>Einen API-Schlüssel erstellen (Knopf „Create API key“ bzw. „API-Schlüssel erstellen“) und kopieren. Er beginnt mit „AIza“.</li>
+   <li>Hier oben „Google Gemini“ wählen, den Schlüssel einfügen und „Prüfen“ tippen.</li></ol>
+  <p>Die Gratis-Stufe begrenzt die Anfragen pro Minute und Tag. Google darf Eingaben aus der Gratis-Stufe zur Verbesserung seiner Dienste auswerten. Der Coach schickt nur Schachstellungen und deine Fragen, schreib also nichts Persönliches in den Chat.</p>
+  <h4>OpenAI (kostenpflichtig)</h4>
+  <ol><li><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a> öffnen und ein Konto anlegen. Ein ChatGPT-Abo zählt dafür nicht.</li>
+   <li>Unter „Billing“ ein Guthaben einzahlen.</li>
+   <li>Unter „API keys“ einen neuen Schlüssel anlegen („Create new secret key“) und kopieren. Er beginnt mit „sk-“.</li></ol>
+  <h4>Claude (kostenpflichtig)</h4>
+  <ol><li><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Claude-Konsole</a> öffnen und ein Konto anlegen. Ein Claude-Abo zählt dafür nicht.</li>
+   <li>Unter „Billing“ ein Guthaben einzahlen.</li>
+   <li>Unter „API Keys“ einen Schlüssel anlegen („Create Key“) und kopieren. Er beginnt mit „sk-ant-“.</li></ol>
+  <p>Gut zu wissen: Der Schlüssel wirkt wie ein Passwort. Er bleibt nur in diesem Browser. Setz beim Anbieter ein Ausgabenlimit und lösch den Schlüssel auf fremden Geräten wieder.</p>
+ </details>
  <div class="row"><button id="bClose">Schließen</button><button class="pri" id="bNew">Neue Partie starten</button></div>
  <button class="linkbtn" id="bReset">Fortschritt löschen</button>
  <p class="note"><a href="https://astromatz.github.io/zuglotse/">Zuglotse öffnen</a> – Stellungen aufbauen, fotografieren und analysieren.</p>
@@ -598,23 +617,27 @@ function endTraining(silent){if(mode!=='train')return;gen++;if(asking)asking.abo
 /* ---------- Einstellungen ---------- */
 function openSheet(){$('sheet').hidden=false;syncSheet();provDraft=null;syncKey()}
 let provDraft=null;
-function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const act=c.apiKey&&c.provider===provDraft;
+function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const act=c.apiKey&&c.provider===provDraft;const own=ZLLM.keyFor(provDraft);
  [...$('segProv').children].forEach(b=>b.classList.toggle('on',b.dataset.p===provDraft));
- $('apiKey').value=act?c.apiKey:'';$('apiKey').placeholder=provDraft==='gemini'?'AIza…':'sk-…';$('bKeyDel').hidden=!c.apiKey;
- $('keyNote').innerHTML=act?`Aktiv: ${ZLLM.LABEL[c.provider]} · Modell ${esc(c.model)}. Der Schlüssel bleibt in diesem Browser und gilt auch für Zuglotse. Setz beim Anbieter ein Ausgabenlimit.`
-  :`Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat. Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`;
+ $('apiKey').value=own;$('apiKey').placeholder=ZLLM.KEY_HINT[provDraft];$('bKeyDel').hidden=!own;
+ $('keyNote').innerHTML=act?`Aktiv: ${ZLLM.LABEL[c.provider]} · Modell ${esc(c.model)}. Der Schlüssel bleibt in diesem Browser${c.provider==='anthropic'?'':' und gilt auch für Zuglotse'}. Setz beim Anbieter ein Ausgabenlimit.`
+  :`${c.apiKey?`Noch kein ${ZLLM.LABEL[provDraft]}-Schlüssel, der Coach nutzt weiter ${ZLLM.LABEL[c.provider]}.`:'Ohne Schlüssel gibt es Engine-Hinweise, aber keinen Chat.'} Schlüssel holen: <a href="${ZLLM.KEY_URL[provDraft]}" target="_blank" rel="noopener">${ZLLM.LABEL[provDraft]}</a>. Er bleibt nur in diesem Browser, Kosten trägst du beim Anbieter.`;
  const row=$('modelRow');row.hidden=!act;if(!act)return;
  const fill=c=>{const sel=$('modelSel');sel.textContent='';const ch=Array.isArray(c.choices)?c.choices:[];const list=ch.length?ch:[c.model];
   for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen, schnell)':ZLLM.slow&&ZLLM.slow(n)?' (oft sehr langsam)':'');sel.appendChild(op)}
   sel.value=c.model};
  if(Array.isArray(c.choices)&&c.choices.length)fill(c);else if(ZLLM.ensureChoices)ZLLM.ensureChoices().then(fill).catch(()=>fill(c));else fill(c)}
 $('modelSel').onchange=()=>{ZLLM.setModel($('modelSel').value);sample=ZLLM.makeSample();syncKey();sys(`Coach-Modell: ${$('modelSel').value}.`)};
-$('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;syncKey()});
+$('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;
+ // Schlüssel für diesen Anbieter schon gespeichert: sofort umschalten, ohne neu einzutragen
+ const c=ZLLM.load();if(c.provider!==provDraft&&ZLLM.use(provDraft)){sample=ZLLM.makeSample();coachUp='ok';sys(`Coach nutzt jetzt ${ZLLM.LABEL[provDraft]} (${ZLLM.load().model}).`)}
+ syncKey()});
 $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNote').textContent='Bitte zuerst einen Schlüssel eintragen.';return}
  const b=$('bKey');b.disabled=true;$('keyNote').textContent='Prüfe den Schlüssel …';
  try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.choices);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
  catch(e){$('keyNote').textContent=(e&&e.message)||'Der Schlüssel konnte nicht geprüft werden.'}finally{b.disabled=false}};
-$('bKeyDel').onclick=()=>{ZLLM.save(provDraft,'','');sample=null;coachUp='off';syncKey();sys('Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
+$('bKeyDel').onclick=()=>{const p=provDraft;ZLLM.save(p,'','');sample=ZLLM.makeSample();coachUp=sample?'ok':'off';provDraft=null;syncKey();
+ sys(sample?`${ZLLM.LABEL[p]}-Schlüssel gelöscht. Der Coach nutzt jetzt ${ZLLM.LABEL[ZLLM.load().provider]}.`:'Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
 function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;
  $('bTrain2').disabled=!dn;$('bTrain2').textContent=dn?`Fehler-Training starten (${dn} fällig)`:'Gerade keine Aufgabe fällig';
  if(!n){el.innerHTML='<p class="note">Noch keine Partie ausgewertet. Nach jeder Partie siehst du hier Genauigkeit, deine häufigsten Fehler und Übungsaufgaben daraus.</p>';return}
@@ -641,7 +664,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape')$('sheet').hidden=true});
 replay();S.chat=S.chat.filter(m=>!m.train);S.chat.forEach(m=>{if(m.pending){m.pending=false;if(!m.text)m.text='(unterbrochen)'}});
 if(!S.chat.length&&!S.moves.length){newGame()}else{render();renderChat();resume()}
 sample=ZLLM.makeSample();coachUp=sample?'ok':'off';
-if(!sample&&!S.chat.some(m=>m.text&&m.text.startsWith('Hinweis: Der Coach')))sys('Hinweis: Der Coach-Chat braucht einen eigenen Gemini- oder OpenAI-Schlüssel (⚙︎ → KI-Coach). Engine-Gegner, Fehlermarkierung und Fehler-Training funktionieren auch ohne.');
+if(!sample&&!S.chat.some(m=>m.text&&m.text.startsWith('Hinweis: Der Coach')))sys('Hinweis: Der Coach-Chat braucht einen eigenen Schlüssel von Google Gemini, OpenAI oder Claude (⚙︎ → KI-Coach). Engine-Gegner, Fehlermarkierung und Fehler-Training funktionieren auch ohne.');
 }
 </script>
 </body></html>
