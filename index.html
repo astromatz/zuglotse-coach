@@ -115,7 +115,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 @media (max-width:420px){.kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kpi:last-child{grid-column:1/-1}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js?v=8"></script>
+<script src="llm.js?v=9"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -477,37 +477,69 @@ function fallback(kind){if(mode==='train'){const p=T.list[T.i];return kind==='wh
  return'Für den Coach-Chat brauchst du einen eigenen KI-Schlüssel (⚙︎ → KI-Coach). Bis dahin gibt es Engine-Hinweise: Fehler werden markiert, „Bester Zug?" zeigt den Pfeil.'}
 let queue=[];
 function syncSend(){$('bSend').textContent=asking&&!$('q').value.trim()?'Stopp':'Senden'}
+/* Standard-Knöpfe: Die Engine antwortet sofort (wartet nicht hinter einer laufenden KI-Antwort), der KI-Coach erklärt danach. */
+const ENG_KINDS=new Set(['last','best','threat','hint','trade']);
 async function ask(q,o={}){if(!o.silent){push({who:'me',text:o.label||q});o.silent=true}
+ if(!o.msg&&mode==='game'&&ENG_KINDS.has(o.kind)){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …'});o.msg=m;
+  let h='';try{h=await engineHint(o.kind)}catch{}if(my0!==gen)return;
+  m.eng=h||'';m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
+  if(!sample){m.pending=false;m.status='';if(!h)m.text=fallback(o.kind);upd(m);saveGame();return}
+  upd(m);saveGame()}
  if(asking){queue.push([q,o]);return}
  if(!sample){if(!o.msg)coachSay(o.kind==='threat'?await threatText():fallback(o.kind));saveGame();return}
  const m=o.msg||push({who:'coach',text:'',pending:true});m.pending=true;let got=false;upd(m);
  asking=new AbortController();const my=asking;syncSend();
- const t0=performance.now();m.status='Engine rechnet …';m.timing='';upd(m);
+ const t0=performance.now();m.timing='';let stBase='Engine rechnet …';
+ const showSt=()=>{if(got||!m.pending)return;const sec=Math.floor((performance.now()-t0)/1000);m.status=stBase+(sec>=3?` ${sec} s`:'');
+  const el=document.querySelector(`.msg[data-id="${m.id}"] .st`);if(el)el.textContent=m.status;else upd(m)};
+ const setSt=t=>{stBase=t;showSt()};showSt();const tick=setInterval(showSt,1000);
  try{await Promise.race([ana(g.fen()),sleep(5000)])}catch{}
  let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
  if(o.kind==='threat'&&mode==='game')try{const t=await threats();checks='Drohungen der Gegenseite (schon von der Engine geprüft, opponent_threats ist dafür nicht nötig): '+JSON.stringify(t)}catch{}
- const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted){m.status='Coach denkt nach …';upd(m)}
- const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}`;
+ const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted)setSt('Coach denkt nach …');
+ const seen=m.eng&&o.kind!=='mistake'?`\nDer Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine: „${m.eng.replace(/\*\*/g,'')}“. Wiederhole sie nicht, erkläre in 2–4 Sätzen das Warum dahinter.`:'';
+ const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':'Aktuelle Partie'} ===\n${context(o.kind)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}${seen}`;
  try{const TL={analyse_moves:a=>`prüfe ${mvList(a.moves).join(' ')||'die Stellung'} …`,opponent_threats:()=>'prüfe Drohungen …',legal_moves:()=>'prüfe Zugmöglichkeiten …'};
-  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onStatus:t=>{if(!got){m.status=t;upd(m)}},onTool:({name,args})=>{if(!got){m.status=(TL[name]||(()=>'prüfe …'))(args);upd(m)}},onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
+  const r=await sample(prompt,{signal:my.signal,cache:false,tools:TOOLS,onStatus:t=>setSt(t),onTool:({name,args})=>setSt((TL[name]||(()=>'prüfe …'))(args)),onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
   const st=r.stats;if(st)m.timing=timing(st,performance.now()-t0,tFirst,tPre,r.model)}
  catch(e){if(my.signal.aborted)m.text=(got?m.text:'')+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
   if(e&&e.stats)m.timing=timing(e.stats,performance.now()-t0,tFirst,tPre,'');
-  if(got)m.text+=`\n\n(${msg})`;else{let h='';if(!m.eng)try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
+  if(got)m.text+=`\n\n(${msg})`;else if(m.eng)m.text=`(Keine Erklärung vom Coach: ${msg})`;else{let h='';try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
+ clearInterval(tick);
  if(!String(m.text).replace(' …(abgebrochen)','').trim()&&m.fb&&!m.eng)m.text=m.fb;
- m.pending=false;asking=null;syncSend();upd(m);saveGame();
+ m.pending=false;m.status='';asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
 const fs_=x=>(x/1000).toFixed(1).replace('.',',')+' s';
 function timing(st,total,tFirst,tPre,model){const pl=(n,a,b)=>n===1?a:b;
  return`⏱ ${fs_(total)} gesamt${tFirst?` · erstes Wort nach ${fs_(tFirst)}`:''} · Engine vorab ${fs_(tPre)}`+
   (st.rounds?` · Warteschlange ${fs_(Math.max(0,st.waitMs-st.thinkMs))} · Denken ${fs_(st.thinkMs)} · Schreiben ${fs_(st.writeMs)}`:'')+
-  (st.rounds>1&&!(st.attempts&&st.attempts.length)?` · ${st.rounds} Runden`:'')+(st.tools?` · ${st.tools} ${pl(st.tools,'Werkzeug','Werkzeuge')} ${fs_(st.toolMs)}`:'')+
-  (st.retryMs>50?` · Überlastung: ${fs_(st.retryMs)} gewartet${st.retries?`, ${st.retries} ${pl(st.retries,'Wiederholung','Wiederholungen')}`:''}`:'')+
-  (st.attempts&&st.attempts.length?` · Versuche: ${st.attempts.join(', ')}`:'')+(model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
-async function engineHint(kind){if(mode!=='game')return'';const a=anaNow(g.fen()),r=lastRec();
- if(kind==='threat')return threatText();
- if(kind==='best'&&a&&a.cands[0]&&g.turn()===S.color)return`Bester Zug ist **${a.cands[0].san}** (Folge: ${a.cands[0].line.slice(0,5).join(' ')}).`;
- if(kind==='last'&&r)return`Dein Zug ${r.san} war: **${CN[r.cls]}**.${r.cls==='best'||r.cls==='gut'?'':` Besser war ${r.best}.`}`;
+  (st.rounds>1?` · ${st.rounds} Runden`:'')+(st.tools?` · ${st.tools} ${pl(st.tools,'Werkzeug','Werkzeuge')} ${fs_(st.toolMs)}`:'')+
+  (model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
+/* Antworten der Engine auf die Standard-Knöpfe (ohne KI). Leer, wenn die Engine dazu nichts Sicheres sagen kann. */
+const DEIN={k:'deinem König',q:'deiner Dame',r:'deinem Turm',b:'deinem Läufer',n:'deinem Springer',p:'einem Bauern'};
+async function engineHint(kind){if(mode!=='game')return'';const r=lastRec(),fen=g.fen(),mine=g.turn()===S.color&&!S.over;
+ if(kind==='threat')return S.over?'':threatText();
+ if(kind==='last')return r?`Dein Zug ${r.san} war: **${CN[r.cls]}**.${r.cls==='best'||r.cls==='gut'?'':` Besser war **${r.best}**.`}`:'';
+ if(!mine)return'';
+ let a=anaNow(fen);if(!a)a=await Promise.race([ana(fen),sleep(5000).then(()=>null)]);if(!a||!a.cands[0]||g.fen()!==fen)return'';
+ const b=a.cands[0],s=S.color==='w'?1:-1;
+ if(kind==='best')return`Bester Zug ist **${b.san}** (Folge: ${b.line.slice(0,5).join(' ')}).`;
+ if(kind==='hint'){const mv=new Chess(fen).move({from:b.move.slice(0,2),to:b.move.slice(2,4),promotion:b.move[4]});if(!mv)return'';
+  if(isMate(b.v)&&s*b.v>0)return'Du hast ein Matt in der Hand. Prüfe alle Schachgebote, auch die mit Opfer.';
+  if(mv.captured)return'Es gibt etwas zu schlagen. Welche gegnerische Figur ist ungedeckt oder schlecht gedeckt?';
+  if(mv.san.includes('+'))return'Schau dir deine Schachgebote an.';
+  const own=hanging(fen).filter(h=>h.startsWith(colorName(S.color)+':')).map(h=>h.slice(h.indexOf(':')+2));
+  if(own.length)return`Pass auf deine Figuren auf: ${own.join('; ')}.`;
+  if(mv.piece==='k'&&/[kq]/.test(mv.flags))return'Denk an die Sicherheit deines Königs.';
+  return`Denk über einen Zug mit ${DEIN[mv.piece]} nach.`}
+ if(kind==='trade'){const caps=g.moves({verbose:true}).filter(m=>m.captured).sort((x,y)=>VAL[y.captured]-VAL[x.captured]).slice(0,4);
+  if(!caps.length)return`Gerade kannst du nichts schlagen. Der beste Zug ist **${b.san}**.`;
+  const out=[];for(const m of caps){const uci=m.from+m.to+(m.promotion||'');const c=a.cands.find(x=>x.move===uci);let v=c?c.v:null;
+   if(v==null){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});try{v=(await ana(t.fen(),{depth:11,time:900,mpv:1})).value}catch{continue}}
+   if(g.fen()!==fen)return'';const d=s*(b.v-v);
+   out.push(`**${de(m.san)}** ${d<=30?'gut':d<=100?'spielbar':d<=250?'schwächer':'schlecht'} (danach: ${words(v,S.color)})`)}
+  if(!out.length)return'';
+  return`Deine Schlagzüge laut Engine: ${out.join(', ')}. ${caps.some(m=>m.from+m.to+(m.promotion||'')===b.move)?'Der beste Zug ist':'Besser als jeder Schlagzug ist'} **${b.san}**.`}
  return''}
 async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;return`${t.drohende_seite} droht vor allem **${t.drohungen[0].zug}** (Folge: ${t.drohungen[0].folge}).${t.gefaehrdet.length?' Achtung: '+t.gefaehrdet.join('; '):''}`}
 function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
@@ -573,13 +605,13 @@ function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const 
  const row=$('modelRow');row.hidden=!act;if(!act)return;
  const fill=c=>{const sel=$('modelSel');sel.textContent='';const ch=Array.isArray(c.choices)?c.choices:[];const list=ch.length?ch:[c.model];
   for(const n of list){const op=document.createElement('option');op.value=n;op.textContent=n+(n===ZLLM.DEFAULT_MODEL[c.provider]?' (empfohlen)':n===ZLLM.LITE_GEMINI?' (schnell, ungenauer)':/-pro/.test(n)?' (gründlich, langsamer)':'');sel.appendChild(op)}
-  sel.value=c.model;$('keyNote').insertAdjacentText('beforeend',c.fallback?` Ersatz bei Überlastung: ${c.fallback}.`:'')};
+  sel.value=c.model};
  if(Array.isArray(c.choices)&&c.choices.length)fill(c);else if(ZLLM.ensureChoices)ZLLM.ensureChoices().then(fill).catch(()=>fill(c));else fill(c)}
 $('modelSel').onchange=()=>{ZLLM.setModel($('modelSel').value);sample=ZLLM.makeSample();syncKey();sys(`Coach-Modell: ${$('modelSel').value}.`)};
 $('segProv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;provDraft=b.dataset.p;syncKey()});
 $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNote').textContent='Bitte zuerst einen Schlüssel eintragen.';return}
  const b=$('bKey');b.disabled=true;$('keyNote').textContent='Prüfe den Schlüssel …';
- try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.fallback,v.choices);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
+ try{const v=await ZLLM.verify(provDraft,key);ZLLM.save(provDraft,key,v.model,v.choices);sample=ZLLM.makeSample();coachUp='ok';syncKey();sys(`Coach-Chat aktiv (${ZLLM.LABEL[provDraft]}).`)}
  catch(e){$('keyNote').textContent=(e&&e.message)||'Der Schlüssel konnte nicht geprüft werden.'}finally{b.disabled=false}};
 $('bKeyDel').onclick=()=>{ZLLM.save(provDraft,'','');sample=null;coachUp='off';syncKey();sys('Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
 function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;

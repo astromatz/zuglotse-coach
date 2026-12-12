@@ -1,24 +1,24 @@
 /* Zuglotse Coach – Anbindung an Google Gemini oder OpenAI mit dem eigenen Schlüssel der Nutzer.
    Alle Anfragen gehen direkt vom Browser an den gewählten Anbieter, kein Server dazwischen.
-   Der Schlüssel liegt im selben Speicher wie bei Zuglotse (zuglotse_ai_v1), damit man ihn nur einmal einträgt. */
+   Der Schlüssel liegt im selben Speicher wie bei Zuglotse (zuglotse_ai_v1), damit man ihn nur einmal einträgt.
+   Bewusst einfach: ein Modell, ein Versuch, eine feste Wartegrenze. Die Standard-Fragen beantwortet ohnehin
+   zuerst die Engine (index.html), die KI erklärt nur. */
 (function () {
   const KEY_STORE = 'zuglotse_ai_v1';   // gemeinsam mit Zuglotse: {provider, apiKey, model}
-  const COACH_STORE = 'zlc_ai';         // nur Coach: {model}, damit Zuglotse sein Modell behält
+  const COACH_STORE = 'zlc_ai';         // nur Coach: {provider, model, choices}, damit Zuglotse sein Modell behält
   const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI' };
   const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys' };
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', openai: 'gpt-4.1-mini' };
-  const LITE_GEMINI = 'gemini-flash-lite-latest';       // nur als letzter Ersatz: schnell, liest Stellungen aber unzuverlässig
-  const RETRY_WAITS = [1200, 3000];                     // Pausen vor neuen Versuchen bei Überlastung
-  const FIRST_MS = 12000;                               // so lange höchstens auf die erste Ausgabe warten
-  const STICKY_MS = 5 * 60000;                          // nach einem Ausweichen so lange gleich das Ersatzmodell nehmen
-  const BUSY_KEY = 'zlc_busy';
+  const LITE_GEMINI = 'gemini-flash-lite-latest';       // schnell, liest Stellungen aber unzuverlässig (nur Beschriftung)
+  const LIMIT_MS = 45000;        // so lange höchstens auf eine Coach-Antwort warten, alle Runden zusammen
+  const TIMEOUT = 20000;         // Modellliste und Schlüsselprüfung
   const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
   const OPENAI = 'https://api.openai.com/v1';
   const MAX_ROUNDS = 2;          // höchstens so viele Werkzeug-Runden pro Frage, danach muss der Coach antworten
-  const TIMEOUT = 60000;         // pro Anfrage an den Anbieter
 
   const read = k => { try { return JSON.parse(localStorage.getItem(k)) } catch { return null } };
   const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+  write('zlc_busy', null);       // Rest der früheren Ausweich-Logik
 
   function load() {
     const k = read(KEY_STORE) || {};
@@ -27,33 +27,21 @@
     const c = read(COACH_STORE) || {};
     const same = c.provider === provider;
     const model = same && typeof c.model === 'string' && c.model ? c.model : DEFAULT_MODEL[provider];
-    const fallback = same && typeof c.fallback === 'string' ? c.fallback : '';
     const choices = same && Array.isArray(c.choices) ? c.choices : [];
-    return { provider, apiKey, model, fallback: fallback !== model ? fallback : '', choices };
+    return { provider, apiKey, model, choices };
   }
-  function save(provider, apiKey, model, fallback, choices) {
+  function save(provider, apiKey, model, choices) {
     const old = read(KEY_STORE) || {};
     if (!apiKey) { write(KEY_STORE, null); write(COACH_STORE, null); return }
     // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt
     write(KEY_STORE, { provider, apiKey, model: old.provider === provider && typeof old.model === 'string' ? old.model : '' });
-    write(COACH_STORE, { provider, model, fallback: fallback || '', choices: choices || [] });
+    write(COACH_STORE, { provider, model, choices: choices || [] });
   }
-  /* Modell von Hand wählen (Einstellungen). Das Ersatzmodell wird passend neu bestimmt. */
+  /* Modell von Hand wählen (Einstellungen). */
   function setModel(model) {
     const c = load();
     if (!c.apiKey) return;
-    write(COACH_STORE, { provider: c.provider, model, fallback: pickFallback(c.provider, c.choices, model), choices: c.choices });
-    write(BUSY_KEY, null);
-  }
-  /* Ersatz: neueste fest versionierte Flash-Variante, die nicht das Hauptmodell ist; Flash-Lite nur, wenn es nichts anderes gibt. */
-  function pickFallback(provider, names, model) {
-    if (provider !== 'gemini') return '';
-    const ver = n => parseFloat((n.match(/^gemini-([\d.]+)-/) || [])[1] || 0);
-    const fixed = names.filter(n => /^gemini-[\d.]+-flash$/.test(n) && n !== model).sort((a, b) => ver(b) - ver(a));
-    if (fixed[0]) return fixed[0];
-    const other = names.filter(n => /flash/.test(n) && !/lite|preview|exp/.test(n) && n !== model);
-    if (other[0]) return other[0];
-    return names.includes(LITE_GEMINI) && model !== LITE_GEMINI ? LITE_GEMINI : '';
+    write(COACH_STORE, { provider: c.provider, model, choices: c.choices });
   }
   /* Modelle, die für den Coach in Frage kommen (für die Auswahlliste). */
   function usable(provider, names) {
@@ -68,29 +56,28 @@
     const d = await call(provider, `${OPENAI}/models`, { headers: headers(provider, apiKey) }, signal);
     return ((d && d.data) || []).map(m => String(m.id));
   }
-  /* Modellliste nachladen, wenn sie fehlt (Schlüssel wurde vor dieser Version eingetragen). */
+  /* Modellliste nachladen, wenn sie fehlt (Schlüssel wurde vor der Modellauswahl eingetragen). */
   async function ensureChoices(signal) {
     const c = load();
-    if (!c.apiKey) return c;
-    if (c.choices.length) return c;
-    const names = await listModels(c.provider, c.apiKey, signal);
-    const choices = usable(c.provider, names);
-    write(COACH_STORE, { provider: c.provider, model: c.model, fallback: pickFallback(c.provider, names, c.model), choices });
+    if (!c.apiKey || c.choices.length) return c;
+    const choices = usable(c.provider, await listModels(c.provider, c.apiKey, signal));
+    if (!choices.includes(c.model)) choices.unshift(c.model);
+    write(COACH_STORE, { provider: c.provider, model: c.model, choices });
     return load();
   }
 
   class LlmError extends Error { constructor(msg, code) { super(msg); this.code = code } }
 
-  function link(outer, ms) {
+  /* Eigenes Abbruchsignal mit Frist, das auch abbricht, wenn der Aufrufer abbricht. */
+  function deadline(outer, ms) {
     const ctl = new AbortController();
-    const l = { signal: ctl.signal, timedOut: false };
-    const t = setTimeout(() => { l.timedOut = true; ctl.abort() }, ms);
+    const d = { signal: ctl.signal, late: false };
+    const t = setTimeout(() => { d.late = true; ctl.abort() }, ms);
     const stop = () => ctl.abort();
     if (outer) { if (outer.aborted) ctl.abort(); else outer.addEventListener('abort', stop, { once: true }) }
-    l.done = () => { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) };
-    return l;
+    d.done = () => { clearTimeout(t); if (outer) outer.removeEventListener('abort', stop) };
+    return d;
   }
-  const slow = p => new LlmError(`${LABEL[p]} hat zu lange gebraucht. Frag bitte nochmal.`, 'timeout');
   async function fail(res, provider) {
     let detail = '';
     try { const b = await res.json(); detail = (b && b.error && b.error.message) || '' } catch {}
@@ -100,76 +87,33 @@
     else if (res.status === 429) e = new LlmError(`${LABEL[provider]} meldet ein erreichtes Limit oder fehlendes Guthaben. Versuch es später nochmal.`, 'rate_limited');
     else if (res.status === 503) e = new LlmError(`${LABEL[provider]} ist gerade überlastet. Das liegt beim Anbieter, nicht an dir – frag bitte gleich nochmal.`, 'busy');
     else if (res.status >= 500) e = new LlmError(`${LABEL[provider]} hat gerade eine Störung (${res.status}). Frag bitte gleich nochmal.`, 'busy');
-    else if (res.status === 404) e = new LlmError(`Das Modell ist bei ${LABEL[provider]} nicht verfügbar. Prüfe den Schlüssel in den Einstellungen erneut.`, 'model');
+    else if (res.status === 404) e = new LlmError(`Das Modell ist bei ${LABEL[provider]} nicht verfügbar. Wähle in den Einstellungen ein anderes oder prüfe den Schlüssel erneut.`, 'model');
     else e = new LlmError(`${LABEL[provider]} konnte die Anfrage nicht bearbeiten (${res.status}).${detail ? ' ' + detail : ''}`, 'http');
     e.status = res.status; e.detail = detail; throw e;
   }
-  async function open(provider, url, init, outer, ms) {
-    const l = link(outer, ms);
+  /* Eine Anfrage senden und die Antwort mit read() lesen. Abbrüche (Nutzer oder Frist) kommen unverändert
+     durch, damit der Aufrufer sie unterscheiden kann; alles andere wird zu einer verständlichen Meldung. */
+  async function request(provider, url, init, signal, read) {
     let res;
-    try { res = await fetch(url, { ...init, signal: l.signal }) }
+    try { res = await fetch(url, { ...init, signal }) }
     catch (e) {
-      l.done();
-      if (outer && outer.aborted) throw e;
-      if (l.timedOut) throw slow(provider);
+      if (signal && signal.aborted) throw e;
       throw new LlmError(`${LABEL[provider]} hat nicht geantwortet. Prüfe Internetverbindung und Schlüssel.`, 'network');
     }
-    if (!res.ok) { l.done(); await fail(res, provider) }
-    return { res, done: l.done, link: l };
-  }
-  const pause = (ms, signal) => new Promise((res, rej) => {
-    const t = setTimeout(res, ms);
-    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('Abgebrochen', 'AbortError')) }, { once: true });
-  });
-  /* Bei Überlastung (5xx) kurz warten und erneut versuchen, bevor aufgegeben wird. */
-  async function openRetry(provider, url, init, o) {
-    for (let i = 0; ; i++) {
-      const t0 = performance.now();
-      if (o.restart) o.restart();   // Wartegrenze gilt pro Versuch, nicht über die Pausen hinweg
-      try { return await open(provider, url, init, o.signal, TIMEOUT) }
-      catch (e) {
-        if (e.code !== 'busy' || i >= RETRY_WAITS.length || (o.signal && o.signal.aborted)) throw e;
-        o.stats.retryMs += performance.now() - t0;   // nur wiederholte Versuche zählen als Überlastung
-        o.stats.retries++;
-        if (o.onStatus) try { o.onStatus(`${LABEL[provider]} ist überlastet, neuer Versuch …`) } catch {}
-        const p0 = performance.now();
-        try { await pause(RETRY_WAITS[i], o.signal) } finally { o.stats.retryMs += performance.now() - p0 }
-      }
+    if (!res.ok) await fail(res, provider);
+    try { return await read(res) }
+    catch (e) {
+      if ((signal && signal.aborted) || e instanceof LlmError) throw e;
+      throw new LlmError(`Die Verbindung zu ${LABEL[provider]} ist abgebrochen. Frag bitte nochmal.`, 'network');
     }
   }
-  /* Wartezeit bis zur ersten Ausgabe begrenzen: kommt nach FIRST_MS nichts, gilt das Modell als überlastet. */
-  function firstGuard(provider, o) {
-    const ctl = new AbortController();
-    let slow = false;
-    const stop = () => ctl.abort();
-    if (o.signal) { if (o.signal.aborted) ctl.abort(); else o.signal.addEventListener('abort', stop, { once: true }) }
-    let t = 0, got = false;
-    const arm = () => { clearTimeout(t); if (!got) t = setTimeout(() => { slow = true; ctl.abort() }, FIRST_MS) };
-    arm();
-    return {
-      o: { ...o, signal: ctl.signal, restart: arm },
-      hit: () => { got = true; clearTimeout(t) },
-      end: () => { clearTimeout(t); if (o.signal) o.signal.removeEventListener('abort', stop) },
-      map: e => {
-        if (!slow || (o.signal && o.signal.aborted)) return e;
-        const x = new LlmError(`${LABEL[provider]} antwortet gerade sehr langsam. Frag bitte gleich nochmal.`, 'busy');
-        x.slow = true; return x;
-      }
-    };
-  }
-  /* Liest die Antwort; bricht der Datenstrom ab, kommt eine verständliche Meldung statt einer Browser-Fehlermeldung. */
-  async function consume(provider, conn, outer, fn) {
-    try { return await fn(conn.res) }
-    catch (e) {
-      if (outer && outer.aborted) throw e;
-      if (conn.link.timedOut) throw slow(provider);
-      if (e instanceof LlmError) throw e;
-      throw new LlmError(`Die Verbindung zu ${LABEL[provider]} ist abgebrochen. Frag bitte nochmal.`, 'network');
-    } finally { conn.done() }
-  }
   async function call(provider, url, init, outer) {
-    const conn = await open(provider, url, init, outer, TIMEOUT);
-    return consume(provider, conn, outer, res => res.json());
+    const d = deadline(outer, TIMEOUT);
+    try { return await request(provider, url, init, d.signal, res => res.json()) }
+    catch (e) {
+      if (d.late && !(outer && outer.aborted)) throw new LlmError(`${LABEL[provider]} hat zu lange gebraucht. Versuch es bitte nochmal.`, 'timeout');
+      throw e;
+    } finally { d.done() }
   }
   /* Liest eine Server-Sent-Events-Antwort und liefert jedes JSON-Ereignis. */
   async function sse(res, onEvent) {
@@ -193,8 +137,7 @@
     ? { 'Content-Type': 'application/json', 'x-goog-api-key': key }
     : { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
 
-  /* Prüft den Schlüssel und wählt ein verfügbares Modell, das Werkzeuge gut nutzt. */
-  /* Prüft den Schlüssel und wählt Hauptmodell, Ersatzmodell und die Auswahlliste. */
+  /* Prüft den Schlüssel und wählt Modell und Auswahlliste. */
   async function verify(provider, apiKey, signal) {
     const names = await listModels(provider, apiKey, signal);
     let model;
@@ -207,7 +150,7 @@
     }
     const choices = usable(provider, names);
     if (!choices.includes(model)) choices.unshift(model);
-    return { model, fallback: pickFallback(provider, names, model), choices };
+    return { model, choices };
   }
 
   async function runTool(tools, name, args, o) {
@@ -244,44 +187,40 @@
         // letzte Runde: Werkzeuge bleiben bekannt (der Verlauf enthält Aufrufe), dürfen aber nicht mehr genutzt werden
         if (last) body.toolConfig = { functionCallingConfig: { mode: 'NONE' } };
       }
-      const t0 = performance.now(), r0 = o.stats.retryMs;   // Wiederholungszeit getrennt zählen
-      let conn;
-      const fg = firstGuard('gemini', o);
-      try {
-        conn = await openRetry('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
-          { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, fg.o);
-      } catch (e0) {
-        fg.end();
-        const e = fg.map(e0);
-        if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) { ti++; write(thinkKey(cfg.model), ti); round--; continue }
-        throw e;
-      }
       const parts = [];
       let text = '', first = 0, thought = 0, answer = 0;
+      const t0 = performance.now();
+      let nextThink = false;
       try {
-        await consume('gemini', conn, fg.o.signal, res => sse(res, ev => {
-          const now = performance.now();
-          if (!first) { first = now; fg.hit() }
-          const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
-          for (const p of ps) {
-            if (p.thought) {
-              if (!thought) { thought = now; if (o.onStatus) try { o.onStatus('Coach denkt nach …') } catch {} }
-              if (p.thoughtSignature) parts.push(p);   // Gedanken-Text nicht in den Verlauf, Signaturen schon
-              continue;
+        await request('gemini', `${GEMINI}/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
+          { method: 'POST', headers: headers('gemini', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
+            const now = performance.now();
+            if (!first) first = now;
+            const ps = (ev && ev.candidates && ev.candidates[0] && ev.candidates[0].content && ev.candidates[0].content.parts) || [];
+            for (const p of ps) {
+              if (p.thought) {
+                if (!thought) { thought = now; if (o.onStatus) try { o.onStatus('Coach denkt nach …') } catch {} }
+                if (p.thoughtSignature) parts.push(p);   // Gedanken-Text nicht in den Verlauf, Signaturen schon
+                continue;
+              }
+              parts.push(p);
+              if ((p.text || p.functionCall) && !answer) answer = now;
+              if (p.text) { text += p.text; if (o.onText) o.onText({ text }) }
             }
-            parts.push(p);
-            if ((p.text || p.functionCall) && !answer) answer = now;
-            if (p.text) { text += p.text; if (o.onText) o.onText({ text }) }
-          }
-        }));
-      } catch (e) { throw fg.map(e) } finally {
-        fg.end();
-        const end = performance.now(), rr = o.stats.retryMs - r0;
+          }));
+      } catch (e) {
+        // Modell kennt diese Denkstufe nicht: nächste probieren (kommt sofort zurück, kostet kaum Zeit)
+        if (e.status === 400 && THINK[ti] && /think/i.test(e.detail || '')) nextThink = true;
+        else throw e;
+      } finally {
+        const end = performance.now();
+        if (nextThink) { ti++; write(thinkKey(cfg.model), ti) } else {
         o.stats.think = THINK[ti] ? (THINK[ti].thinkingLevel || (THINK[ti].thinkingBudget != null ? 'Budget ' + THINK[ti].thinkingBudget : 'Standard')) : 'Standard';
-        o.stats.llmMs += end - t0 - rr; o.stats.waitMs += (first || end) - t0 - rr; o.stats.rounds++;
+        o.stats.llmMs += end - t0; o.stats.waitMs += (first || end) - t0; o.stats.rounds++;
         if (thought) o.stats.thinkMs += (answer || end) - thought;
-        if (answer) o.stats.writeMs += end - answer;
+        if (answer) o.stats.writeMs += end - answer; }
       }
+      if (nextThink) { round--; continue }
       const calls = parts.filter(p => p.functionCall);
       if (!calls.length || last) {
         text = text.trim();
@@ -304,32 +243,29 @@
       const body = { model: cfg.model, messages, stream: true };
       if (/^(gpt-5|o\d)/.test(cfg.model)) body.reasoning_effort = 'low';
       if (defs.length) { body.tools = defs; if (last) body.tool_choice = 'none' }
-      const t0 = performance.now(), r0 = o.stats.retryMs;
-      const fg = firstGuard('openai', o);
-      let conn;
-      try {
-        conn = await openRetry('openai', `${OPENAI}/chat/completions`,
-          { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, fg.o);
-      } catch (e) { fg.end(); throw fg.map(e) }
       let text = '', first = 0;
       const calls = [];
+      const t0 = performance.now();
       try {
-        await consume('openai', conn, fg.o.signal, res => sse(res, ev => {
-          if (!first) { first = performance.now(); fg.hit() }
-          const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
-          if (!d) return;
-          if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
-          for (const tc of d.tool_calls || []) {
-            const c = calls[tc.index] || (calls[tc.index] = { id: '', type: 'function', function: { name: '', arguments: '' } });
-            if (tc.id) c.id = tc.id;
-            if (tc.function && tc.function.name) c.function.name += tc.function.name;
-            if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
-          }
-        }));
-      } catch (e) { throw fg.map(e) } finally {
-        fg.end();
-        if (first) o.stats.writeMs += performance.now() - first;
-        o.stats.think = body.reasoning_effort || ''; const rr = o.stats.retryMs - r0; o.stats.llmMs += performance.now() - t0 - rr; o.stats.waitMs += (first || performance.now()) - t0 - rr; o.stats.rounds++ }
+        await request('openai', `${OPENAI}/chat/completions`,
+          { method: 'POST', headers: headers('openai', cfg.apiKey), body: JSON.stringify(body) }, o.signal, res => sse(res, ev => {
+            if (!first) first = performance.now();
+            const d = ev && ev.choices && ev.choices[0] && ev.choices[0].delta;
+            if (!d) return;
+            if (d.content) { text += d.content; if (o.onText) o.onText({ text }) }
+            for (const tc of d.tool_calls || []) {
+              const c = calls[tc.index] || (calls[tc.index] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+              if (tc.id) c.id = tc.id;
+              if (tc.function && tc.function.name) c.function.name += tc.function.name;
+              if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
+            }
+          }));
+      } finally {
+        const end = performance.now();
+        if (first) o.stats.writeMs += end - first;
+        o.stats.think = body.reasoning_effort || '';
+        o.stats.llmMs += end - t0; o.stats.waitMs += (first || end) - t0; o.stats.rounds++;
+      }
       const tc = calls.filter(Boolean);
       if (!tc.length || last) {
         text = text.trim();
@@ -346,41 +282,26 @@
     throw new LlmError('Der Coach ist nicht zu einer Antwort gekommen. Frag bitte nochmal.', 'rounds');
   }
 
-  /* Gleiche Form wie zuvor die Claude-Schnittstelle: sample(prompt, {signal, tools, onText}) -> {text} */
+  /* sample(prompt, {signal, tools, onText, onTool, onStatus}) -> {text, stats, model}
+     Ein Modell, ein Versuch. Nach LIMIT_MS ohne fertige Antwort wird abgebrochen. */
   function makeSample() {
     const cfg = load();
     if (!cfg.apiKey) return null;
     return async (prompt, o = {}) => {
-      const opt = { ...o, stats: { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, retries: 0, retryMs: 0, think: '', thinkMs: 0, writeMs: 0, attempts: [] } };
-      const engine = cfg.provider === 'gemini' ? gemini : openai;
-      const why = e => e.slow ? `${FIRST_MS / 1000} s ohne Ausgabe` : e.status ? `Fehler ${e.status}` : (e.code || 'Fehler');
-      const run = async (c, ...rest) => {
-        try { return await engine(c, ...rest) }
-        catch (e) {
-          if (!(o.signal && o.signal.aborted)) opt.stats.attempts.push(`${c.model}: ${why(e)}`);
-          e.stats = opt.stats; throw e;
-        }
-      };
-      // alte Einträge (vor der Modellauswahl): Liste und Ersatz einmalig nachladen
-      if (cfg.provider === 'gemini' && (!cfg.choices.length || !cfg.fallback || cfg.fallback === LITE_GEMINI)) {
-        try { Object.assign(cfg, await ensureChoices(o.signal)) } catch {}
-      }
-      const viaFallback = async label => ({ text: await run({ ...cfg, model: cfg.fallback }, prompt, o.tools || [], opt), stats: opt.stats, model: `${cfg.fallback} (${label})` });
-      const busy = read(BUSY_KEY) || {};
-      if (cfg.fallback && busy.model === cfg.model && busy.until > Date.now()) return viaFallback(`statt ${cfg.model}, das gerade überlastet ist`);
-      try { return { text: await run(cfg, prompt, o.tools || [], opt), stats: opt.stats, model: cfg.model } }
-      catch (e) {
-        if (e.code !== 'busy' || !cfg.fallback || (o.signal && o.signal.aborted)) throw e;
-        if (o.onStatus) try { o.onStatus(`${LABEL[cfg.provider]} antwortet nicht, frage ${cfg.fallback} …`) } catch {}
-        // Ersatzmodell nur einmal versuchen; scheitert es, zählt die ursprüngliche Meldung
-        try {
-          const r = await viaFallback(`Ersatz für ${cfg.model}`);
-          write(BUSY_KEY, { model: cfg.model, until: Date.now() + STICKY_MS });
-          return r;
-        } catch (e2) { if (o.signal && o.signal.aborted) throw e2; e.stats = opt.stats; throw e }
-      }
+      const d = deadline(o.signal, LIMIT_MS);
+      const stats = { rounds: 0, tools: 0, llmMs: 0, waitMs: 0, toolMs: 0, think: '', thinkMs: 0, writeMs: 0 };
+      try {
+        const text = await (cfg.provider === 'gemini' ? gemini : openai)(cfg, prompt, o.tools || [], { ...o, signal: d.signal, stats });
+        return { text, stats, model: cfg.model };
+      } catch (e) {
+        let x = e;
+        if (d.late && !(o.signal && o.signal.aborted))
+          x = new LlmError(`${LABEL[cfg.provider]} hat in ${LIMIT_MS / 1000} s keine fertige Antwort geliefert. Das liegt beim Anbieter – frag bitte gleich nochmal.`, 'timeout');
+        try { x.stats = stats } catch {}
+        throw x;
+      } finally { d.done() }
     };
   }
 
-  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI };
+  window.ZLLM = { load, save, verify, setModel, ensureChoices, makeSample, LABEL, KEY_URL, DEFAULT_MODEL, LITE_GEMINI, LIMIT_MS };
 })();
