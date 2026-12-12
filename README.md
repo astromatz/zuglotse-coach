@@ -1,6 +1,6 @@
 # Zuglotse Coach
 
-Schach spielen gegen eine einstellbare Engine, mit einem Coach-Chat neben dem Brett. Der Coach erklärt den letzten Zug, den besten Zug, Drohungen, Pläne und Tauschentscheidungen und meldet sich bei Fehlern mit der Möglichkeit, den Zug zurückzunehmen. Aus eigenen Fehlern entstehen Übungsaufgaben mit Wiederholung, dazu Auswertung und Fortschritt pro Partie.
+Schach spielen gegen eine einstellbare Engine, mit einem Coach-Chat neben dem Brett. Der Coach erklärt den letzten Zug, den besten Zug, Drohungen, Pläne und Tauschentscheidungen und meldet sich bei Fehlern mit der Möglichkeit, den Zug zurückzunehmen. Aus eigenen Fehlern entstehen Übungsaufgaben mit Wiederholung, dazu Auswertung und Fortschritt pro Partie. Partien von Chess.com oder als PGN lassen sich importieren und Zug für Zug analysieren.
 
 Die Schwester-App zum Aufbauen, Fotografieren und Analysieren von Stellungen ist [Zuglotse](https://github.com/astromatz/zuglotse).
 
@@ -13,6 +13,8 @@ Die Schwester-App zum Aufbauen, Fotografieren und Analysieren von Stellungen ist
 | Partie gegen Stockfish (400–1600 Elo) | ✓ | ✓ |
 | Fehlermarkierung, Zurücknehmen, besserer Zug als Pfeil | ✓ | ✓ |
 | Fehler-Training und Fortschritt | ✓ | ✓ |
+| Partie-Analyse (Chess.com, PGN): Urteile, Kurve, besserer Zug | ✓ | ✓ |
+| Erklärungen in der Partie-Analyse („Warum?“) | – | ✓ |
 | Coach-Chat mit Erklärungen | – | ✓ |
 
 Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) mit dem eigenen API-Schlüssel der Nutzerin oder des Nutzers (Einstellungen ⚙︎ → KI-Coach). Die Kosten trägt also, wer den Schlüssel einträgt.
@@ -24,20 +26,33 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 * Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s; bei OpenAI `gpt-4.1-mini`, bei Claude `claude-haiku-5-5`; beide am 12.12. live mit echtem Schlüssel getestet und ebenfalls schnell). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
 * Die kostenlose Stufe von Gemini begrenzt die Anfragen pro Minute und Tag. Wird das Limit erreicht, meldet der Coach es, die Engine-Antworten laufen weiter.
 
+## Partie-Analyse
+
+Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, danach lädt die Liste der letzten 20 Partien von selbst (öffentliche Schnittstelle von Chess.com, ohne Login). Alternativ eine Partie im PGN-Format einfügen, auch aus Lichess oder anderen Apps.
+
+* Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler werden vor der Anzeige mit Tiefe 14 bestätigt. Eine Partie mit 40 Zügen dauert im Test etwa 12 s, auf dem iPhone vermutlich länger. Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
+* Blättern mit ◀ ▶, Wischen über das Brett, Pfeiltasten, Tippen in die Zugleiste oder in die Verlaufskurve. Die Kopfzeile zeigt das Urteil des angezeigten Zugs, ein grüner Pfeil den besseren Zug.
+* Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
+* Die KI erklärt nur auf Klick, nicht automatisch bei jedem Fehler.
+* Gespeichert werden die letzten 20 Analysen (`localStorage`, Eintrag `zlc_imp`, je Partie etwa 4–10 KB); erneutes Öffnen geht ohne neue Rechnung. Der Benutzername steht in `zlc_set`.
+* Nicht unterstützt: Chess960 und andere Varianten, Partie-Links (dafür gibt es keine dokumentierte Schnittstelle).
+* Die Urteile können von der Analyse bei Chess.com abweichen, weil eine andere Engine-Tiefe rechnet.
+
 ## Datenschutz
 
-Partien, Fortschritt und Übungsaufgaben bleiben auf dem Gerät. Bei einer Frage an den Coach gehen Stellung, Zugliste und die Frage an den gewählten KI-Anbieter.
+Partien, Fortschritt und Übungsaufgaben bleiben auf dem Gerät. Bei einer Frage an den Coach gehen Stellung, Zugliste und die Frage an den gewählten KI-Anbieter. Beim Import von Chess.com geht nur der Benutzername an Chess.com. An den KI-Anbieter gehen auch bei der Partie-Analyse keine Benutzernamen und keine PGN-Kopfzeilen.
 
 ## Technik
 
 Reines HTML und JavaScript ohne Build-Schritt.
 
 ```text
-index.html           App (Brett, Partie, Coach, Training, Einstellungen)
+index.html           App (Brett, Partie, Coach, Training, Partie-Analyse, Einstellungen)
 llm.js               Anbindung Gemini / OpenAI / Claude (ein Aufruf pro Frage, ohne Werkzeuge)
 chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift
+tests/               Browsertests
 ```
 
 Lokal testen:
@@ -47,6 +62,14 @@ python3 -m http.server 8000
 ```
 
 Dann <http://localhost:8000> öffnen. Ein direktes Öffnen der Datei funktioniert nicht, weil der Browser den Engine-Worker sonst blockiert.
+
+Browsertests (Playwright; KI-Anbieter und Chess.com werden simuliert, die Engine rechnet echt):
+
+```bash
+python3 -m http.server 8765
+node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter
+node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen, Live-Partie unverändert
+```
 
 ## Hosting auf GitHub Pages
 
