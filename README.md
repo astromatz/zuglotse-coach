@@ -19,6 +19,7 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 
 * Die Schlüssel liegen nur im Browser (`localStorage`, Eintrag `zlc_keys`, einer je Anbieter) und gehen direkt an den gewählten Anbieter, an keinen anderen Server. Sind mehrere Schlüssel gespeichert, schaltet ein Tipp auf den Anbieter in den Einstellungen um.
 * Zuglotse und Zuglotse Coach liegen unter derselben Adresse `astromatz.github.io`. Gemini- und OpenAI-Schlüssel teilen sie sich (`zuglotse_ai_v1`): Wer ihn in einer App einträgt, hat ihn in beiden. Das Modell wählt jede App für sich. Der Claude-Schlüssel bleibt nur im Coach, weil Zuglotse Claude nicht kennt.
+* Anleitung zum Schlüssel: in den Einstellungen unter „Wie komme ich an einen Schlüssel?“. Kostenlos geht es nur mit Gemini, OpenAI und Claude brauchen Guthaben.
 * Empfehlung: beim Anbieter ein Ausgabenlimit setzen und den Schlüssel auf fremden Geräten wieder löschen.
 * Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s; bei OpenAI `gpt-4.1-mini`, bei Claude `claude-haiku-5-5`, beide noch nicht mit echtem Schlüssel gemessen). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
 * Die kostenlose Stufe von Gemini begrenzt die Anfragen pro Minute und Tag. Wird das Limit erreicht, meldet der Coach es, die Engine-Antworten laufen weiter.
