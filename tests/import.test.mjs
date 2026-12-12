@@ -1,0 +1,214 @@
+/* Browser-Test für die Partie-Analyse (Import von Chess.com oder PGN).
+   Start im Repo-Ordner:  python3 -m http.server 8765   und dann:  node tests/import.test.mjs
+   Chess.com und Gemini werden simuliert, es geht keine Anfrage an echte Dienste. Die Engine rechnet echt. */
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const URL = 'http://localhost:8765/index.html';
+const LIVE = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6', 'f3g5', 'd7d5', 'e4d5', 'f6d5'];
+// Partie A: Weiß (der Schüler) tappt in die Falle: 4.Sxe5? Dg5 5.Sxf7?? Dxg2 6.Tf1 Dxe4+ 7.Le2 Sf3#
+const PGN_A = `[Event "Live Chess"]
+[Site "Chess.com"]
+[Date "2026.12.10"]
+[White "MeinName"]
+[Black "gegner99"]
+[Result "0-1"]
+[WhiteElo "812"]
+[BlackElo "835"]
+[TimeControl "600"]
+[Termination "gegner99 won by checkmate"]
+[Link "https://www.chess.com/game/live/111"]
+
+1. e4 {[%clk 0:10:00]} 1... e5 {[%clk 0:09:59]} 2. Nf3 {[%clk 0:09:58.3]} 2... Nc6 {[%clk 0:09:57]} 3. Bc4 {[%clk 0:09:50]} 3... Nd4 {[%clk 0:09:50]} 4. Nxe5 {[%clk 0:09:40]} 4... Qg5 {[%clk 0:09:41]} 5. Nxf7 {[%clk 0:09:39]} 5... Qxg2 {[%clk 0:09:30]} 6. Rf1 {[%clk 0:09:20]} 6... Qxe4+ {[%clk 0:09:10]} 7. Be2 {[%clk 0:09:00]} 7... Nf3# {[%clk 0:09:00]} 0-1`;
+// Partie C: Schwarz verliert mit dem Schäfermatt
+const PGN_C = `[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`;
+const now = Math.floor(Date.now() / 1000);
+const gameA = { url: 'https://www.chess.com/game/live/111', pgn: PGN_A, time_control: '600', end_time: now - 3600, rated: true, time_class: 'rapid', rules: 'chess',
+  white: { rating: 812, result: 'checkmated', username: 'MeinName' }, black: { rating: 835, result: 'win', username: 'gegner99' } };
+const game960 = { url: 'https://www.chess.com/game/live/222', pgn: '[Variant "Chess960"]\n\n1. e4 e5 *', time_control: '180', end_time: now - 7200, time_class: 'blitz', rules: 'chess960',
+  white: { rating: 900, result: 'win', username: 'MeinName' }, black: { rating: 880, result: 'resigned', username: 'xy' } };
+const gameC = { url: 'https://www.chess.com/game/live/333', pgn: PGN_C.replace('Alice', 'zz').replace('Bob', 'meinname'), time_control: '1/86400', end_time: now - 86400 * 20, time_class: 'daily', rules: 'chess',
+  white: { rating: 700, result: 'win', username: 'zz' }, black: { rating: 690, result: 'checkmated', username: 'meinname' } };
+const CORS = { 'access-control-allow-origin': '*' };
+const sse = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}\n\n`;
+let fails = 0;
+const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) fails++ };
+
+async function setup(browser, { key = false, cc = '', chesscom } = {}) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.route('https://fonts.googleapis.com/**', r => r.abort());
+  const prompts = [], ccCalls = [];
+  await page.route('https://generativelanguage.googleapis.com/**', async r => {
+    prompts.push(r.request().postData() || '');
+    await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse('Erklärung vom Coach.') });
+  });
+  await page.route('https://api.chess.com/**', async r => { ccCalls.push(r.request().url()); await (chesscom || (r => r.abort()))(r) });
+  await page.addInitScript(({ key, cc, LIVE }) => {
+    if (sessionStorage.getItem('init')) return;
+    sessionStorage.setItem('init', '1');
+    localStorage.clear();
+    localStorage.setItem('zlc_game', JSON.stringify({ color: 'w', moves: LIVE, recs: {}, chat: [{ who: 'sys', text: 'Live-Partie', id: 1 }], paused: null, log: [], tries: {}, undos: 0, gid: 1 }));
+    if (cc) localStorage.setItem('zlc_set', JSON.stringify({ cc }));
+    if (key) {
+      localStorage.setItem('zuglotse_ai_v1', JSON.stringify({ provider: 'gemini', apiKey: 'test', model: '' }));
+      localStorage.setItem('zlc_ai', JSON.stringify({ provider: 'gemini', v: 3, per: { gemini: { model: 'gemini-flash-lite-latest', choices: ['gemini-flash-lite-latest'] } } }));
+    }
+  }, { key, cc, LIVE });
+  await page.goto(URL);
+  await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+  return { page, prompts, ccCalls };
+}
+const okChesscom = async r => {
+  const u = r.request().url();
+  const body = u.endsWith('/games/archives') ? { archives: ['https://api.chess.com/pub/player/meinname/games/2026/11', 'https://api.chess.com/pub/player/meinname/games/2026/12'] }
+    : u.endsWith('/2026/12') ? { games: [game960, gameA] } : u.endsWith('/2026/11') ? { games: [gameC] } : null;
+  if (!body) return r.fulfill({ status: 404, headers: CORS, body: '{}' });
+  await r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+};
+const chip = (page, label) => page.locator('#chips button', { hasText: label }).click();
+const state = page => page.locator('#state').textContent();
+const waitDone = page => page.waitForFunction(() => [...document.querySelectorAll('.msg.coach')].some(m => /Analyse fertig/.test(m.textContent)), null, { timeout: 120000 });
+
+const browser = await chromium.launch();
+try {
+  /* 1. Chess.com: Liste laden, Partie analysieren, nachspielen, Live-Partie bleibt unberührt */
+  {
+    const { page, prompts, ccCalls } = await setup(browser, { chesscom: okChesscom });
+    await page.waitForTimeout(500);
+    const live0 = await page.evaluate(() => localStorage.getItem('zlc_game'));
+    await page.click('#bImp');
+    ok(await page.locator('#imp').isVisible(), 'Import-Blatt öffnet sich');
+    ok(/Benutzernamen/.test(await page.locator('#ccNote').textContent()), 'ohne gespeicherten Namen: Aufforderung, ihn einzutragen');
+    await page.fill('#ccUser', 'MeinName');
+    await page.click('#bCC');
+    await page.waitForFunction(() => document.querySelectorAll('#ccList .gi').length === 3, null, { timeout: 10000 });
+    const rows = await page.locator('#ccList .gi').allTextContents();
+    ok(/Niederlage gegen gegner99 \(835\)/.test(rows[0]) && /Schnellschach 10 min/.test(rows[0]), `neueste Partie oben: „${rows[0]}“`);
+    ok(await page.locator('#ccList .gi').nth(1).isDisabled() && /Variante/.test(rows[1]), 'Chess960 ist ausgegraut');
+    ok(/Niederlage/.test(rows[2]) && /Fernschach 1 Tag\/Zug/.test(rows[2]), `Partie als Schwarz aus dem Vormonat: „${rows[2]}“`);
+    ok(ccCalls.length === 3, `Abrufe bei Chess.com: Archivliste + 2 Monate (${ccCalls.length})`);
+
+    const t0 = Date.now();
+    await page.locator('#ccList .gi').first().click();
+    await page.waitForSelector('.app.review');
+    ok(/Startstellung/.test(await state(page)), 'Analyse beginnt in der Startstellung');
+    ok(await page.locator('#graph').isVisible() && !(await page.locator('#evalbar').isVisible()), 'Verlaufskurve ersetzt die Bewertungsleiste');
+    ok(await page.locator('#chips button').count() === 4, 'vier Knöpfe in der Analyse');
+    const chipBox = await page.locator('#chips').boundingBox();
+    ok(chipBox.height < 50, `Knöpfe in einer Zeile (Höhe ${Math.round(chipBox.height)} px)`);
+    await waitDone(page);
+    ok(true, `Analyse fertig nach ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    ok(await page.locator('.strip .m').count() === 14, 'Zugleiste zeigt alle 14 Halbzüge');
+    const marks = await page.evaluate(() => [...document.querySelectorAll('.strip .m')].filter(e => !e.classList.contains('opp') && /patzer|fehler/.test(e.className)).map(e => e.textContent));
+    ok(marks.some(m => /Sxf7/.test(m)), `eigene Fehler markiert: ${marks.join(', ')}`);
+    const sum = await page.locator('.msg.coach', { hasText: 'Analyse fertig' }).textContent();
+    ok(/Genauigkeit: du \d+ %, dein Gegner \d+ %/.test(sum), `Zusammenfassung: ${sum.slice(0, 120)}`);
+    ok(await page.locator('.msg.coach', { hasText: 'Analyse fertig' }).locator('.acts button').count() >= 1, 'Schlüsselmomente als Knöpfe');
+
+    await page.locator('.msg.coach', { hasText: 'Analyse fertig' }).locator('.acts button').first().click();
+    const s1 = await state(page);
+    ok(/\?/.test(s1) && /besser/.test(s1), `Schlüsselmoment: „${s1}“`);
+    ok(await page.locator('svg.arrows').count() === 1, 'grüner Pfeil zeigt den besseren Zug');
+    ok(await page.locator('.msg.coach', { hasText: 'Analyse fertig' }).locator('.acts button').count() >= 1, 'Knöpfe bleiben nach dem Tippen stehen');
+
+    await page.click('#bNext');
+    await page.keyboard.press('ArrowLeft');
+    ok(await state(page) === s1, 'Pfeiltasten und ▶ blättern vor und zurück');
+    await page.locator('.strip .m').first().click();
+    ok(/^1\. e4/.test(await state(page)), `Tipp in die Zugleiste: „${await state(page)}“`);
+    await chip(page, 'Fehler ›');
+    const s2 = await state(page);
+    ok(/\?/.test(s2), `Nächster Fehler springt zu: „${s2}“`);
+
+    await chip(page, 'Warum?');
+    await page.waitForFunction(() => { const m = [...document.querySelectorAll('.msg.coach')].at(-1); return m && /Besser war/.test(m.textContent) && !m.querySelector('.typing') }, null, { timeout: 20000 });
+    ok(true, `Warum? ohne Schlüssel: ${(await page.locator('.msg.coach').last().textContent()).slice(0, 150)}`);
+    ok(await page.locator('.msg.me .at').last().textContent() === 'bei ' + s2.split(' · ')[0].replace(/[?!]+$/, ''), `Frage trägt ihren Zug: „${await page.locator('.msg.me .at').last().textContent()}“`);
+    ok(prompts.length === 0, 'ohne Schlüssel keine KI-Anfrage');
+
+    const gb = await page.locator('#graph').boundingBox();
+    await page.mouse.click(gb.x + gb.width - 2, gb.y + gb.height / 2);
+    ok(/Sf3#/.test(await state(page)) && /Matt/.test(await state(page)), `Tipp ans Ende der Kurve: „${await state(page)}“`);
+
+    await chip(page, 'Beenden');
+    ok(!(await page.locator('.app.review').count()), 'Beenden führt zur Partie zurück');
+    ok(await page.locator('.strip .m').count() === LIVE.length, 'Zugleiste zeigt wieder die Live-Partie');
+    ok(await page.evaluate(() => localStorage.getItem('zlc_game')) === live0, 'Live-Partie (zlc_game) ist unverändert');
+    ok(await page.locator('.msg', { hasText: 'Analyse fertig' }).count() === 0, 'Analyse-Chat bleibt aus dem Partie-Chat heraus');
+    const imp = await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_imp')));
+    ok(imp.games.length === 1 && imp.games[0].ev.length === 15 && imp.games[0].ev.every(Boolean) && imp.games[0].acc.me != null, `Analyse gespeichert (${JSON.stringify(imp).length} Zeichen)`);
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_set')).cc) === 'MeinName', 'Benutzername gemerkt');
+
+    await page.click('#bImp');
+    await page.waitForFunction(() => document.querySelectorAll('#ccList .gi').length === 3);
+    ok(/\d+ %/.test(await page.locator('#ccList .gi').first().textContent()) && ccCalls.length === 3, 'Liste zeigt die Genauigkeit, ohne erneuten Abruf');
+    const t1 = Date.now();
+    await page.locator('#ccList .gi').first().click();
+    await waitDone(page);
+    ok(Date.now() - t1 < 3000, `gespeicherte Analyse öffnet sofort (${Date.now() - t1} ms)`);
+    await chip(page, 'Beenden');
+
+    /* PGN einfügen: Namen passen nicht → Farbe wählen; Schwarz dreht das Brett */
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    await page.fill('#pgnIn', 'das ist keine Partie');
+    await page.click('#bPgn');
+    ok(/nicht nach einer gültigen Partie/.test(await page.locator('#pgnNote').textContent()), 'ungültiger Text wird abgelehnt');
+    await page.fill('#pgnIn', PGN_C);
+    await page.click('#bPgn');
+    ok(await page.locator('#pgnSide').isVisible(), 'unbekannte Namen: Frage nach der Farbe');
+    await page.locator('#segSide button', { hasText: 'Schwarz' }).click();
+    await page.waitForSelector('.app.review');
+    ok(await page.locator('#board .sq').first().getAttribute('data-sq') === 'h1', 'als Schwarz ist das Brett gedreht');
+    await waitDone(page);
+    ok(true, 'PGN-Partie analysiert');
+    await chip(page, 'Beenden');
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    ok(await page.locator('#pgnList .gi').count() === 1, 'eingefügte Partie steht in der Liste');
+    await page.close();
+  }
+
+  /* 2. Fehlermeldungen von Chess.com */
+  {
+    const { page } = await setup(browser, { chesscom: r => r.request().url().includes('/gibtsnicht/') ? r.fulfill({ status: 404, headers: CORS, body: '{}' }) : r.abort() });
+    await page.click('#bImp');
+    await page.fill('#ccUser', 'gibtsnicht');
+    await page.click('#bCC');
+    await page.waitForFunction(() => /gibt es bei Chess.com nicht/.test(document.getElementById('ccNote').textContent), null, { timeout: 10000 });
+    ok(true, 'unbekannter Name: klare Meldung');
+    await page.fill('#ccUser', 'netzweg');
+    await page.click('#bCC');
+    await page.waitForFunction(() => /nicht erreichbar/.test(document.getElementById('ccNote').textContent), null, { timeout: 20000 });
+    await page.locator('#ccNote button', { hasText: 'PGN einfügen' }).click();
+    ok(await page.locator('#impPGN').isVisible(), 'Chess.com nicht erreichbar: Knopf führt zu PGN einfügen');
+    await page.locator('#segImp button', { hasText: 'Chess.com' }).click();
+    await page.fill('#ccUser', 'a b');
+    await page.click('#bCC');
+    ok(/3–25 Zeichen/.test(await page.locator('#ccNote').textContent()), 'ungültiger Name wird vor dem Abruf abgefangen');
+    await page.close();
+  }
+
+  /* 3. Mit Schlüssel: Warum? fragt die KI mit den Fakten zur Stellung, aber ohne Namen */
+  {
+    const { page, prompts } = await setup(browser, { key: true, cc: 'MeinName', chesscom: okChesscom });
+    await page.click('#bImp');
+    await page.waitForFunction(() => document.querySelectorAll('#ccList .gi').length === 3, null, { timeout: 10000 });
+    ok(true, 'gespeicherter Name: Liste lädt ohne Eingabe');
+    await page.locator('#ccList .gi').first().click();
+    await waitDone(page);
+    await chip(page, 'Fehler ›');
+    await chip(page, 'Warum?');
+    await page.waitForFunction(() => /Erklärung vom Coach/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 20000 });
+    const eng = await page.locator('.msg.coach').last().locator('.eng').textContent();
+    ok(/Besser war/.test(eng), `Engine-Antwort steht über der KI-Erklärung: ${eng.slice(0, 100)}`);
+    ok(prompts.length === 1, `genau eine KI-Anfrage (${prompts.length})`);
+    const pr = prompts[0];
+    ok(/NACHBESPRECHUNG/.test(pr) && /Zuletzt gespielter Zug \(vom Schüler\)/.test(pr) && /So ging die Partie tatsächlich weiter/.test(pr), 'Prompt enthält Nachbesprechung, Urteil und tatsächlichen Verlauf');
+    ok(!/gegner99|meinname/i.test(pr), 'Prompt enthält keine Benutzernamen');
+    await page.close();
+  }
+} finally { await browser.close() }
+console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
+process.exit(fails ? 1 : 0);
