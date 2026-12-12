@@ -122,7 +122,7 @@ Optionen:
 - Chess.com: `api.chess.com/pub/player/<name>/games/archives`, letzter Monat, bei <20 Partien auch der davor; Varianten ausgegraut; Fehlermeldungen 404/429/Netz mit Sprung zu PGN. **CORS nur vermutet, nicht live geprüft** (Cloud-Sitzung erreicht api.chess.com nicht).
 - Tests: `tests/import.test.mjs` 46 Prüfungen grün, `tests/coach.test.mjs` 34 grün.
 - **Live-Test Mathias 12.12.: erfolgreich.** Abruf bei Chess.com funktioniert aus dem Browser (CORS damit belegt). Analyse auf dem iPhone 5 s (kurze) bis 15 s (lange Partien).
-- Live-Test Wischen: klappt. Zwischenablage: 1. Tipp fügte nichts ein und iOS zoomte (Feld hatte 13 px). Behoben in PR #6 (16 px, Einfügen von Hand startet sofort, Hinweis bei verweigerter Zwischenablage, „Feld leeren“, Feld nach Start leer). Ursache des 1. Fehlversuchs nur vermutet (Zoom störte den Tipp auf „Einfügen“); Live-Test nach PR #6 offen.
+- Live-Test Wischen: klappt. Zwischenablage: 1. Tipp fügte nichts ein und iOS zoomte (Feld hatte 13 px). Behoben in PR #6 (16 px, Einfügen von Hand startet sofort, Hinweis bei verweigerter Zwischenablage, „Feld leeren“, Feld nach Start leer). Ursache des 1. Fehlversuchs nur vermutet (Zoom störte den Tipp auf „Einfügen“); Live-Test nach PR #6: Zoom weg, aber erster Tipp auf „Aus Zwischenablage“ weiter verweigert, zweiter klappt (Safari-Eigenheit, [Wahrscheinlich]). Langes Tippen → Einfügen startet sofort. Daher PR #7: Knopf entfernt, Hinweis am Feld, „Feld leeren“/„Analysieren“ nur mit Text; CSS-Fehler `.sheet .row` überschrieb `hidden` behoben. Live-Test nach PR #7 offen.
 
 ### Nächste Schritte
 1. **Mathias:** `claude/coach-import` übernehmen und auf dem iPhone testen: Kurven-Symbol → Benutzername → Partie antippen. Erkennungsmerkmal: drittes Symbol (Kurve) oben rechts.
