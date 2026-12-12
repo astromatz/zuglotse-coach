@@ -209,6 +209,34 @@ try {
     ok(!/gegner99|meinname/i.test(pr), 'Prompt enthält keine Benutzernamen');
     await page.close();
   }
+
+  /* 4. PGN-Feld: Leeren, Start beim Einfügen von Hand, Feld danach leer, Zwischenablage verweigert */
+  {
+    const { page } = await setup(browser, { cc: 'MeinName' });
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById('pgnIn')).fontSize) === '16px', 'PGN-Feld 16 px (iOS zoomt sonst beim Antippen)');
+    ok(!(await page.locator('#bPgnClr').isVisible()), 'leeres Feld: kein Leeren-Knopf');
+    await page.fill('#pgnIn', 'alter Text');
+    await page.click('#bPgnClr');
+    ok(await page.inputValue('#pgnIn') === '' && !(await page.locator('#bPgnClr').isVisible()), '„Feld leeren“ löscht den Text');
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { readText: () => Promise.resolve('') }, configurable: true }) });
+    await page.click('#bPaste');
+    ok(/nicht freigegeben/.test(await page.locator('#pgnNote').textContent()), 'Zwischenablage leer/verweigert: Hinweis mit Ausweg');
+    await page.evaluate(t => { Object.defineProperty(navigator, 'clipboard', { value: { readText: () => Promise.resolve(t) }, configurable: true }) }, PGN_A);
+    await page.click('#bPaste');
+    await page.waitForSelector('.app.review');
+    ok(true, '„Aus Zwischenablage“ startet die Analyse');
+    await chip(page, 'Beenden');
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    ok(await page.inputValue('#pgnIn') === '', 'nach dem Start ist das Feld wieder leer');
+    await page.focus('#pgnIn');
+    await page.evaluate(t => { const el = document.getElementById('pgnIn'); el.value = t; el.dispatchEvent(new Event('input')); el.dispatchEvent(new ClipboardEvent('paste')) }, PGN_C.replace('Bob', 'MeinName'));
+    await page.waitForSelector('.app.review', { timeout: 5000 });
+    ok(true, 'Einfügen von Hand startet die Analyse ohne weiteren Tipp');
+    await page.close();
+  }
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);
