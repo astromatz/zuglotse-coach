@@ -7,7 +7,7 @@ Ergänzung zur Original-App `astromatz/zuglotse`, **ersetzt sie nicht**.
 
 - Repo: https://github.com/astromatz/zuglotse-coach (öffentlich, GPLv3 wegen Stockfish.js)
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, Root, kein Build)
-- main steht auf `02365ef` (`llm.js?v=9`). Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
+- main steht auf `02365ef` (`llm.js?v=9`); Variante A liegt auf `claude/coach-flash-lite` (`llm.js?v=10`). Dieser Branch `claude/handover` = main + diese Datei. **HANDOVER.md nie nach main übernehmen.**
 
 ## Arbeitsregeln mit Mathias
 - Deutsch. Kritischer Berater, kein Ja-Sager: unbequeme Wahrheit zuerst, kein Lob, Schlüsse mit [Wahrscheinlich], Lücken mit [Vermutung] markieren.
@@ -93,7 +93,15 @@ Optionen:
 - Nach der Messung: A bleibt richtig, Schwerpunkt verschiebt sich von „Denken abschalten“ zu **„Flash-Lite + Fakten so vorkauen, dass Lite nichts falsch ableiten kann“** (Fakten als fertige Sätze statt roher Zugfolgen; Drohungen ohne Folgezüge des Schülers; Format-Regel gegen Fettdruck).
 - Sofort ohne Code möglich: Mathias wählt in ⚙︎ das Modell `gemini-flash-lite-latest` und prüft Tempo und Fehler auf dem iPhone.
 
-Offen: Mathias entscheidet über Variante A (Umbau auf Flash-Lite mit vorgekauten Fakten).
+**Variante A umgesetzt (Mathias: „Variante A“), Branch `claude/coach-flash-lite`, Commit `713f203`, noch NICHT in main:**
+- llm.js: Standard `gemini-flash-lite-latest`; wer noch `gemini-flash-latest` gespeichert hat, wird einmalig umgestellt (`zlc_ai.v = 2`). Ein Aufruf, keine Werkzeuge, Denkstufen-Kette minimal → low → Budget 0 → ohne (gemerkt in `zlc_think2_<model>`). `usageMetadata.thoughtsTokenCount` → Zeitzeile „Denk-Tokens“. Modellauswahl: große Flash/Pro als „(oft sehr langsam)“ beschriftet. `llm.js?v=10`.
+- index.html: neuer kurzer Prompt („nur formulieren, nichts erfinden, Schach nur wo es steht“). `say()` erzählt Folgen als Sätze („Weiß: Springer g5 schlägt Bauer f7 (Sxf7) → …“, Bilanz am Ende) und schneidet nicht mitten im Abtausch ab. FEN nicht mehr im Prompt (nur noch im Training). Freie Fragen: geprüfte Züge mit dem eigenen Zug in der Folge. Drohungen: Schlagzug bei fast gleicher Bewertung zuerst, Gewinn nur bei der Hauptdrohung, Engine-Text trennt „bei dir gefährdet“ und „deine Chance“. Werkzeuge (`TOOLS`) entfernt.
+- Live-Messung mit Mathias' Schlüssel (8 Fragen, 3 Stellungen + Patzer-Meldung, 2 Lite-Modelle): erstes Wort Median 0,7 s, max 0,9 s; keine harten Schachfehler mehr (vorher 3 von 6). Ein Fehler kam aus unseren Fakten (Lxd5 als Figurverlust statt Tausch) und ist behoben.
+- `gemini-3.5-flash-lite` lieferte nach ~40 Anfragen 429 (Gratis-Kontingent pro Modell).
+- Test: 23 Browserprüfungen grün (neu: keine Werkzeuge, minimal, Umstellung auf Lite, Prompt ohne FEN).
+- Nicht geprüft: echtes Gemini über die native Schnittstelle (`x-goog-api-key`, nur auf Mathias' Gerät), OpenAI-Pfad, Training-Prompts mit Lite.
+
+Offen: Mathias testet live (nach Übernahme in main) und gibt frei.
 
 ## Nächste Schritte der 1. Sitzung (überholt durch die Neubewertung oben)
 1. **Mathias, ohne Code:** in ⚙︎ das Modell `gemini-3.8-flash` wählen, 2 Knöpfe drücken, Zeitzeile vergleichen. Prüft Kandidat 1.
