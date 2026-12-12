@@ -30,7 +30,7 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 
 Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, danach lädt die Liste der letzten 20 Partien von selbst (öffentliche Schnittstelle von Chess.com, ohne Login). Alternativ eine Partie im PGN-Format einfügen, auch aus Lichess oder anderen Apps.
 
-* Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler werden vor der Anzeige mit Tiefe 14 bestätigt. Eine Partie mit 40 Zügen dauert im Test etwa 12 s, auf dem iPhone vermutlich länger. Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
+* Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler werden vor der Anzeige mit Tiefe 14 bestätigt. Auf dem iPhone dauert eine Partie 5 s (kurz) bis 15 s (lang). Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
 * Blättern mit ◀ ▶, Wischen über das Brett, Pfeiltasten, Tippen in die Zugleiste oder in die Verlaufskurve. Die Kopfzeile zeigt das Urteil des angezeigten Zugs, ein grüner Pfeil den besseren Zug.
 * Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
 * Die KI erklärt nur auf Klick, nicht automatisch bei jedem Fehler.
