@@ -26,6 +26,16 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 * Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s; bei OpenAI `gpt-4.1-mini`, bei Claude `claude-haiku-5-5`; beide am 12.12. live mit echtem Schlüssel getestet und ebenfalls schnell). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
 * Die kostenlose Stufe von Gemini begrenzt die Anfragen pro Minute und Tag. Wird das Limit erreicht, meldet der Coach es, die Engine-Antworten laufen weiter.
 
+## Sicherung (wichtig auf dem iPhone)
+
+iOS kann den Speicher einer Home-Screen-App komplett löschen. Dann sind Schlüssel, Partie-Analysen, Fortschritt und Einstellungen weg (am 13.12.2026 so passiert). Safari und die Home-Screen-App haben außerdem getrennte Speicher, und ein neu angelegtes Home-Screen-Symbol beginnt leer.
+
+* Einstellungen ⚙︎ → „Sicherung“ → **Sichern**: legt alles als JSON-Datei ab (iPhone: Teilen-Menü → „In Dateien sichern“, z. B. iCloud Drive). Die Datei enthält die API-Schlüssel im Klartext.
+* **Wiederherstellen**: Datei wählen, der Coach lädt neu. Eine Sicherung von Zuglotse wird abgelehnt.
+* Darunter steht, seit wann der Speicher auf diesem Gerät besteht (`zlc_storage_since`). Springt das Datum auf heute, hat das System gelöscht.
+* Mit gespeichertem Schlüssel oder Fortschritt bittet der Coach per `navigator.storage.persist()` um dauerhaften Speicher. Ob iOS das gewährt, entscheidet iOS.
+* Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`; Code in `backup.js`.
+
 ## Partie-Analyse
 
 Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, danach lädt die Liste der letzten 20 Partien von selbst (öffentliche Schnittstelle von Chess.com, ohne Login). Alternativ eine Partie im PGN-Format einfügen, auch aus Lichess oder anderen Apps.
@@ -49,6 +59,7 @@ Reines HTML und JavaScript ohne Build-Schritt.
 ```text
 index.html           App (Brett, Partie, Coach, Training, Partie-Analyse, Einstellungen)
 llm.js               Anbindung Gemini / OpenAI / Claude (ein Aufruf pro Frage, ohne Werkzeuge)
+backup.js            Sicherung als Datei, dauerhafter Speicher
 chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift
@@ -69,6 +80,7 @@ Browsertests (Playwright; KI-Anbieter und Chess.com werden simuliert, die Engine
 python3 -m http.server 8765
 node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter
 node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen, Live-Partie unverändert
+node tests/backup.test.mjs   # Sicherung: Sichern, Speicher leeren, Wiederherstellen
 ```
 
 ## Hosting auf GitHub Pages
