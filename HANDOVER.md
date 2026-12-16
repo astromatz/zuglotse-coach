@@ -3,9 +3,9 @@
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `49875b8`, veröffentlicht. Versionen: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1`.
+- `main` = `cfa34e9` (PR #13 Schrift aus dem Repo). Versionen: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1`.
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
-- Offen: Pull Request „Schrift aus dem Repo statt von Google Fonts“ (Branch `claude/schrift-lokal`).
+- Im Coach ist kein Pull Request offen.
 
 ## Erledigt in der 4. Sitzung (16.12.)
 | PR | Inhalt | Rückmeldung Mathias |
@@ -14,6 +14,7 @@
 | #10 | Statistik, automatische Analyse, Kopfzeile und Einstellungen aufgeräumt | „App funktioniert gut.“ |
 | #11 | Erinnerung an die Sicherung, Rückfrage vor dem Ersetzen | „Erledigt“ |
 | #12 | README aktualisiert | übernommen |
+| #13 | Schrift Inter aus dem Repo statt von Google Fonts | übernommen |
 
 Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Sicherung (13.12., nachdem iOS den Speicher gelöscht hatte).
 
@@ -65,14 +66,14 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-1. **Google Fonts in der Original-Zuglotse:** `app/layout.tsx` (Repo `astromatz/zuglotse`) lädt DM Sans, JetBrains Mono und eine weitere Schrift von Google. Im Coach ist das mit `claude/schrift-lokal` behoben, dort noch nicht. Entscheidung Mathias offen.
+1. **Google Fonts in der Original-Zuglotse:** gelöst auf dem Branch `claude/schrift-lokal` im Repo `astromatz/zuglotse` (dortiger PR #13), wartet auf Mathias' Merge. Seine übrigen Web-Apps sind darauf nicht geprüft.
 2. Knöpfe im Fehler-Training auf „Engine zuerst“ umstellen.
 3. KI-Erklärung in der laufenden Partie nur auf Klick statt automatisch (spart Anfragen).
 4. Ab einer Stellung gegen die Engine weiterspielen.
 5. Zeitnot auswerten (`%clk` im PGN, wird beim Import noch nicht gespeichert).
 6. KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik` und `claude/sicherung-erinnerung` stecken vollständig in `main`.
+Mathias, optional: alte Branches löschen. `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
 
 ## Testen
 Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 16.12. alle grün.
