@@ -40,7 +40,7 @@ async function setup(browser, { key = false, cc = '', chesscom } = {}) {
   const prompts = [], ccCalls = [];
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
     prompts.push(r.request().postData() || '');
-    await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse('Erklärung vom Coach.') });
+    await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse('Erklärung vom Coach. Der Springer auf e5 ist stark.') });
   });
   await page.route('https://api.chess.com/**', async r => { ccCalls.push(r.request().url()); await (chesscom || (r => r.abort()))(r) });
   await page.addInitScript(({ key, cc, LIVE }) => {
@@ -227,6 +227,26 @@ try {
     const eng = await page.locator('.msg.coach').last().locator('.eng').textContent();
     ok(/Besser war/.test(eng), `Engine-Antwort steht über der KI-Erklärung: ${eng.slice(0, 100)}`);
     ok(prompts.length === 1, `genau eine KI-Anfrage (${prompts.length})`);
+    /* Züge im Text antippbar: Partiezug springt hin, Engine-Zug zeigt Pfeil(e), Feld im KI-Text bleibt Text */
+    {
+      const msg = page.locator('.msg.coach').last();
+      const spans = await msg.locator('.eng .mv').evaluateAll(els => els.map(e => ({ t: e.textContent, go: e.dataset.go, at: e.dataset.at, n: e.dataset.uci ? e.dataset.uci.split(',').length : 0 })));
+      console.log('antippbar:', JSON.stringify(spans));
+      const game = spans.find(x => x.go), one = spans.find(x => x.n === 1), seq = spans.filter(x => x.n > 1).at(-1);
+      ok(game && one && seq, 'Engine-Antwort: Partiezug, besserer Zug und Zugfolge sind antippbar');
+      ok(await msg.locator('.txt .mv').count() === 0, 'Feld im KI-Text („auf e5“) wird nicht verlinkt');
+      const arrowsOnBoard = () => page.locator('#board svg.arrows g').count();
+      const cur = () => state(page);
+      await msg.locator('.eng .mv', { hasText: one.t }).first().click();
+      ok(await arrowsOnBoard() === 1 && !(await cur()).includes(game.t.replace(/^\d+\. ?/, '')), `„${one.t}“ antippen: Stellung vor dem Zug, ein Pfeil`);
+      await msg.locator('.eng .mv').filter({ hasText: seq.t }).last().click();
+      ok(await arrowsOnBoard() === 1 && /Variante/.test(await cur()) && /nicht gespielt/.test(await cur()), `„${seq.t}“ antippen: Folge nachgespielt, ein Pfeil (${await cur()})`);
+      await page.click('#bNext');
+      ok(!/Variante/.test(await cur()), '▶ führt aus der Variante zurück in die Partie');
+      await msg.locator('.eng .mv').filter({ hasText: seq.t }).last().click();
+      await msg.locator('.eng .mv', { hasText: game.t }).first().click();
+      ok((await cur()).includes(game.t.replace(/^\d+\. ?/, '')), `„${game.t}“ antippen springt zum Partiezug (${await cur()})`);
+    }
     const pr = prompts[0];
     ok(/NACHBESPRECHUNG/.test(pr) && /Zuletzt gespielter Zug \(vom Schüler\)/.test(pr) && /So ging die Partie tatsächlich weiter/.test(pr), 'Prompt enthält Nachbesprechung, Urteil und tatsächlichen Verlauf');
     ok(!/gegner99|meinname/i.test(pr), 'Prompt enthält keine Benutzernamen');
@@ -249,6 +269,12 @@ try {
     ok(!(await page.locator('#q').isVisible()), 'nach dem Senden ist das Eingabefeld wieder weg');
     await last();
     ok(prompts.length === 3 && /ÜBERBLICK ÜBER DIE GANZE PARTIE/.test(prompts[2]), 'freie Frage kennt die ganze Partie');
+    /* Variante anzeigen, dann ein Knopf: zurück zur Partiestellung */
+    await page.locator('.msg.coach .eng .mv[data-uci*=","]').first().click();
+    ok(/Variante/.test(await state(page)), 'Variante wird angezeigt');
+    await chip(page, 'Bester Zug?');
+    ok(!/Variante/.test(await state(page)), 'Knopf in der Variante führt zurück zur Partiestellung');
+    await last();
     /* Brett klein: Chat wird höher, Wahl wird gemerkt, nur in der Analyse */
     const size = () => page.evaluate(() => [document.getElementById('board').getBoundingClientRect().height, document.getElementById('msgs').clientHeight, document.getElementById('strip').clientWidth]);
     const [b1, m1, s1] = await size();
