@@ -1,14 +1,16 @@
 # Handover: Zuglotse Coach (Stand 16.12.2026, 4. Sitzung)
 
 ## Aktueller Stand (16.12.) – gilt vor allem, was weiter unten steht
-- **Live:** main `2de9285` (PR #8 Sicherung vom 13.12., `backup.js?v=1`, `llm.js?v=11`). Sichern und Wiederherstellen hat Mathias auf dem iPhone erfolgreich getestet.
-- **Wartet auf Mathias' Merge:** Branch `claude/partie-auswertung` (Pull Request „Fazit zur ganzen Partie, Fehler aus Importen ins Training“). Enthält Schritt 2 und die Gesamtauswertung.
-  - Aufgaben aus Importen: `p.imp=1`, `gid` = Partie-ID, höchstens 3 je Partie, einmalig (`rec.pz`), eigene Grenze `PUZ_IMP_MAX=60`. Schon gespeicherte Analysen liefern ihre Aufgaben erst beim nächsten Öffnen.
-  - Fazit: `wholeR()` rechnet, `wholeText()` zeigt ohne KI, `wholeFacts()` geht an die KI und bei freien Fragen als Überblick mit. Phasen in `phasesR()`.
-  - Ungeprüft: Qualität der Fazit-Texte mit echter KI.
-- **In Abstimmung:** neuer Knopf „Statistik“ in der Kopfzeile. Mathias wählt aus drei Vorschlägen (Phasen, Taktik-Bilanz, Eröffnungen).
-- Zu beachten dafür: `zlc_imp` hält nur 20 Partien, Eröffnungsname und Bedenkzeiten werden beim Import noch nicht gespeichert, die Kopfzeile ist auf dem iPhone schon eng.
-- Chess.com ersetzt „Insights“ durch „Advanced Stats“ (Eröffnung, Taktik, Strategie, Endspiel).
+- **Live:** main `6275db1` (PR #9: Fazit zur ganzen Partie, Fehler aus Importen ins Training). Sichern und Wiederherstellen hat Mathias auf dem iPhone erfolgreich getestet. Ob er das Fazit mit echter KI geprüft hat, ist offen.
+- **Wartet auf Mathias' Merge:** Branch `claude/statistik` (Pull Request „Statistik mit automatischer Analyse“), `stats.js?v=1`.
+  - `stats.js`: Eröffnungsliste (Erkennung über die Stellung) und Zusammenfassung; Anzeige in `renderStat()` in `index.html`.
+  - `zlc_stat`: ein kleiner Eintrag je Partie (max. 500). `zlc_imp` hält jetzt 40 volle Analysen, die ältesten weichen zuerst.
+  - Automatische Analyse `runBatch()`: rechnet mit `calc()` ohne Zwischenspeicher, wartet bei laufender Zugprüfung und geöffneter Analyse, `set.batch` = an/aus.
+  - Die Analysefunktionen (`recR`, `evAt`, `wholeR` …) nehmen die Partie als letzten Parameter, Standard ist die geöffnete (`R`).
+- **Erkenntnis:** Die Engine-Urteile hängen von der Vorgeschichte ab (Hash). Derselbe Zug war mal Patzer, mal ungenau (in 3 von 11 Läufen unter Last). Deshalb prüft `needsDeep()` auch knappe „ungenau“-Fälle mit Tiefe 14; danach 8 von 8 Läufen gleich. Kleine Schwankungen bleiben.
+- Messung im Container: 66 Halbzüge 14 s, davon 4 s Tiefenprüfung. iPhone ungemessen.
+- Mathias' Entscheidungen: alle drei Statistikteile zusammen, automatische Analyse, Fortschritt zieht in die Statistik um, Layout darf angepasst werden.
+- Ideen, nicht besprochen: KI-Einschätzung zur Statistik, Zeitnot aus `%clk`, ab einer Stellung gegen die Engine weiterspielen.
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
