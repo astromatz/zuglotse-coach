@@ -1,11 +1,21 @@
-# Handover: Zuglotse Coach (Stand 16.12.2026, Ende 4. Sitzung)
+# Handover: Zuglotse Coach (Stand 16.12.2026, Ende 5. Sitzung)
 
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `cfa34e9` (PR #13 Schrift aus dem Repo). Versionen: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1`.
+- `main` = `26e94d5` (PR #17 Rat im Fazit). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (in der 5. Sitzung nur `index.html` geändert).
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
-- Im Coach ist kein Pull Request offen.
+- Offen, nicht dringend: `claude/relaxed-edison-vwco18` mit `1d3aa68` (nur README: Regeln für antippbare Züge ergänzt). Übernahme über https://github.com/astromatz/zuglotse-coach/compare/main...claude/relaxed-edison-vwco18
+
+## Erledigt in der 5. Sitzung (16.12. abends)
+Anlass: In der Analyse war das Chatfenster auf dem iPhone 17 zu klein. Gemessen (Simulation 402×778, Home-Screen-App): 162 px Text, etwa 6 Zeilen; Brett 366 px, Knopfzeile und Eingabefeld zusammen 101 px. In Safari mit Leisten etwa 121 px.
+
+| PR | Inhalt | Rückmeldung Mathias |
+|---|---|---|
+| #14 | Analyse: Eingabefeld erst nach ✎, Knopf neben ⇅ verkleinert das Brett auf 260 px (`set.small` in `zlc_set`, nur Hochformat bis 599 px). Chat 162 → 221 bzw. 327 px. Knöpfe in der Analyse enger (Abstand 3 px, 12,5 px Schrift), damit sechs bei 390 px ohne Wischen passen | „Zoom in/out geht. Chatfenster funktioniert gemäß den Vorgaben“ |
+| #15 | Züge im Coach-Text antippbar: Partiezug springt hin, Engine-Zug zeigt Pfeil, tiefer in der Folge wird die Variante bis kurz davor nachgespielt („Variante … nicht gespielt“) | übernommen |
+| #16 | Fix: „15… 0-0-O“ wurde als kurze Rochade gelesen und über eine Engine-Folge verlinkt | „erfolgreich getestet“ |
+| #17 | Fazit: Rat am konkreten Fall der Partie (A), Hinweis und Übungsknopf, wenn dieselbe Fehlerart in den letzten 3 ausgewerteten Partien jedes Mal die häufigste war (B) | „Übernommen und bestätigt“ |
 
 ## Erledigt in der 4. Sitzung (16.12.)
 | PR | Inhalt | Rückmeldung Mathias |
@@ -28,12 +38,15 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 ## Wo steht was im Code
 | Stelle | Inhalt |
 |---|---|
-| `index.html` (~1140 Zeilen) | Oberfläche und fast die ganze Logik, in Abschnitte mit `/* ---------- … ---------- */` gegliedert |
+| `index.html` (~1215 Zeilen) | Oberfläche und fast die ganze Logik, in Abschnitte mit `/* ---------- … ---------- */` gegliedert |
 | `engine.go`, `calc()`, `ana()` | eine Warteschlange für Stockfish; `ana()` merkt sich Ergebnisse, `calc()` nicht |
 | `classify()`, `themeOf()` | Urteil und Fehlerart eines Zugs |
 | `engineHint()`, `ask()`, `INSTR` | Engine antwortet zuerst, die KI formuliert danach |
 | `R`, `recR()`, `nextJob()`, `needsDeep()` | geöffnete Analyse; die Funktionen nehmen die Partie als letzten Parameter, Standard ist `R` |
 | `wholeR()`, `wholeText()`, `wholeFacts()` | Fazit: rechnen, anzeigen, Fakten für die KI |
+| `adviceR()`, `caseText()`, `streakOf()`, `wholeActs()` | Rat im Fazit: Fehlerart, konkreter Fall, Wiederholung über `ST.games`, Übungsknopf (`tact('th:…')`) |
+| `MV_RE`, `mvKey()`, `mvFind()`, `mdMv()`, `mvTap()` | antippbare Züge in Coach-Nachrichten der Analyse; Variante über `R.vlab` in der Kopfzeile |
+| `toggleAsk()`, `syncSize()` | Analyse: Eingabefeld nach ✎, Brettgröße |
 | `settleAna()`, `putStat()`, `runBatch()` | Partie abschließen, Statistik-Eintrag, automatische Analyse |
 | `renderStat()` und `stats.js` | Anzeige der Statistik; Eröffnungsliste und Summen |
 | `doBackup()`, `askRestore()` und `backup.js` | Sicherung, Erinnerung, Rückfrage |
@@ -57,15 +70,31 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Eingabefelder brauchen 16 px, sonst zoomt iOS. Der Zwischenablage-Knopf war unzuverlässig und ist deshalb entfernt.
 - Die Kopfzeile ist mit vier Symbolen voll. Ein fünftes passt auf 375 px nicht.
 
+**Antippbare Züge (5. Sitzung)**
+- Coach-Nachrichten merken sich `ref` (Stellung der Frage) und `k` (Art). Ein Zug mit Nummer, der zu einem Partiezug passt, setzt die Bezugsstellung neu.
+- Mehrere Pfeile einer Folge auf der Ausgangsstellung waren irreführend (Züge von leeren Feldern). Deshalb wird nachgespielt und nur ein Pfeil gezeigt.
+- Folgezüge werden in allen Folgen gesucht, die den vorigen Zug an derselben Stelle haben. Sonst landete „d3“ in „Dxg2 d3 Dxh1+“ in der falschen Folge, weil Dxg2 auch in der Partie gespielt wurde.
+- Bekannte Grenze: Ein Zug ist ohne Farbe geschrieben, „Dg5“ kann in seltenen Fällen der falschen Seite zugeordnet werden.
+- `function`-Deklarationen im Block-Skript sind global erreichbar (z. B. `mdMv`, `wholeR`, `caseText`, `pgnGo`), `const`/`let` nicht (`R`, `mode`, `$`). Tests nutzen das.
+
+**Fazit-Rat (5. Sitzung)**
+- „Dann siehst du Drohungen rechtzeitig“ stand nie im Code, die KI hat den Merksatz ausgeschmückt. Deshalb bekommt sie keine Liste „Gewohnheit dagegen“ mehr, sondern den konkreten Fall und den Merksatz mit „nicht wörtlich wiederholen“.
+- Der konkrete Fall nutzt dieselbe beste Antwort des Gegners wie `themeOf()`. Die Folge (4 Züge) ist angehängt, sonst unterschätzt „Bauer auf g2“ den Verlust (danach fällt der Turm h1).
+
 **Chess.com**
 - „Insights“ wird eingestellt, Nachfolger ist „Advanced Stats“ (Eröffnung, Taktik, Strategie, Endspiel).
 
 ## Ungeprüft
+- Antippbare Züge mit echten KI-Texten: nur ein Fall gesehen (Rochade, behoben). Mathias schickt Screenshots, wenn ein Pfeil nicht zum Text passt.
+- Ob die KI im Fazit den Merksatz jetzt wirklich nicht mehr wörtlich wiederholt (Test simuliert die KI).
+- Satz für „Matt übersehen“ in `caseText()`: in keiner Testpartie vorgekommen.
 - Qualität der KI-Texte im Fazit mit echtem Modell. Keine ausdrückliche Rückmeldung.
 - Dauer und Akkuverbrauch der automatischen Analyse auf dem iPhone.
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
+0. **Einordnung `themeOf()`:** 4. d3 verpasst Dxf7# und lässt die Dame hängen, wird aber „Drohung übersehen“, nicht „Matt übersehen“ (`chance` nur, wenn man danach nicht schlechter steht). Der Rat verfehlt dann die größere Lehre. Mathias gemeldet, nicht entschieden.
+0. **Variante 4 aus der 5. Sitzung, noch nicht entschieden:** Antwort als Schritt-Karte unter dem Brett, Fazit als Rundgang durch die Schlüsselmomente (großer Aufwand, erst wenn sich antippbare Züge bewährt haben). Vorlesen mit iPhone-Stimme (klein bis mittel, Notation in Worte übersetzen).
 1. **Google Fonts in der Original-Zuglotse:** gelöst auf dem Branch `claude/schrift-lokal` im Repo `astromatz/zuglotse` (dortiger PR #13), wartet auf Mathias' Merge. Seine übrigen Web-Apps sind darauf nicht geprüft.
 2. Knöpfe im Fehler-Training auf „Engine zuerst“ umstellen.
 3. KI-Erklärung in der laufenden Partie nur auf Klick statt automatisch (spart Anfragen).
@@ -73,9 +102,9 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 5. Zeitnot auswerten (`%clk` im PGN, wird beim Import noch nicht gespeichert).
 6. KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
+Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (nach Übernahme des README-Nachtrags), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
 
 ## Testen
-Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 16.12. alle grün.
+Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 16.12. abends (5. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
 
 Nächstes Mal reicht: „Lies HANDOVER.md auf claude/handover und mach weiter.“
