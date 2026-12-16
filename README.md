@@ -42,7 +42,9 @@ Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.co
 
 * Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler werden vor der Anzeige mit Tiefe 14 bestätigt. Auf dem iPhone dauert eine Partie 5 s (kurz) bis 15 s (lang). Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
 * Blättern mit ◀ ▶, Wischen über das Brett, Pfeiltasten, Tippen in die Zugleiste oder in die Verlaufskurve. Die Kopfzeile zeigt das Urteil des angezeigten Zugs, ein grüner Pfeil den besseren Zug.
-* Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
+* Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Fazit“ (Auswertung der ganzen Partie), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
+* „Fazit“ bzw. „Ganze Partie auswerten“: Genauigkeit je Phase, größter Umschwung, genutzte Fehler des Gegners, häufigste Fehlerart. Das rechnet die App selbst, auch ohne Schlüssel; mit Schlüssel deutet die KI diese Angaben in vier Absätzen. Freie Fragen kennen danach auch die ganze Partie, nicht nur die angezeigte Stellung. Phasen: Endspiel ab höchstens 6 Figuren (ohne Könige und Bauern), davor bis Zug 10 Eröffnung, sonst Mittelspiel.
+* Die bis zu 3 schwersten eigenen Fehler jeder Partie kommen einmalig ins Fehler-Training. Importierte Aufgaben haben eine eigene Grenze (60), die 80 Plätze für Aufgaben aus Partien gegen die Engine bleiben unberührt. Der Fortschritt zeigt importierte Partien in einer eigenen Zeile.
 * Die KI erklärt nur auf Klick, nicht automatisch bei jedem Fehler.
 * Gespeichert werden die letzten 20 Analysen (`localStorage`, Eintrag `zlc_imp`, je Partie etwa 4–10 KB); erneutes Öffnen geht ohne neue Rechnung. Der Benutzername steht in `zlc_set`.
 * Nicht unterstützt: Chess960 und andere Varianten, Partie-Links (dafür gibt es keine dokumentierte Schnittstelle).

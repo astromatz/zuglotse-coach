@@ -125,6 +125,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .strip{position:relative}
 .app.review .strip .m{cursor:pointer}.strip .m.opp{opacity:.6}.strip .m.cur{outline:2px solid var(--accent);outline-offset:-1px;opacity:1}
 .app.review .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.app.review .chips button{padding:4px 10px}
+@media (max-width:440px){.app.review .chips{gap:4px;padding-inline:10px}.app.review .chips button{padding:4px 7px;font-size:13px}}
 .msg .at{display:block;background:none;border:0;padding:0;min-height:0;margin:0 0 2px;font-size:12px;color:inherit;opacity:.85;text-decoration:underline}
 .glist{display:grid;gap:6px;margin-top:8px}
 .gi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px}
@@ -245,7 +246,10 @@ if(!S||!Array.isArray(S.moves))S={color:'w',moves:[],recs:{},chat:[],paused:null
 if(!Array.isArray(S.log))S.log=[];if(!S.tries)S.tries={};if(!S.gid)S.gid=Date.now();S.undos=S.undos||0;
 /* Lernprofil: Partien, Fehlerthemen, Übungsaufgaben (Leitner-Kästen) */
 const P=Object.assign({games:[],puzzles:[],learned:0},store.get('zlc_prof',{}));
-const saveProf=()=>{P.games=P.games.slice(-60);if(P.puzzles.length>80)P.puzzles=P.puzzles.slice(-80);store.set('zlc_prof',P)};
+// Eigene und importierte Aufgaben (p.imp) haben getrennte Grenzen, damit Importe keine Aufgaben aus den eigenen Partien verdrängen
+const PUZ_MAX=80,PUZ_IMP_MAX=60,PUZ_PER_GAME=3;
+function trimPuzzles(){let own=0,im=0;P.puzzles=P.puzzles.slice().reverse().filter(p=>p.imp?++im<=PUZ_IMP_MAX:++own<=PUZ_MAX).reverse()}
+const saveProf=()=>{P.games=P.games.slice(-60);trimPuzzles();store.set('zlc_prof',P)};
 const THEMES={matt_verpasst:['Matt übersehen','Prüfe bei jedem Zug zuerst alle Schachgebote, auch die mit Opfer.'],
  matt_zugelassen:['Matt zugelassen','Frag vor jedem Zug: Welche Schachs hat mein Gegner danach, und wohin kann mein König?'],
  figur_eingestellt:['Figur eingestellt','Bevor du loslässt: Wer greift das Zielfeld an, und wer deckt es?'],
@@ -373,8 +377,8 @@ function themeOf(rec,m,aB,aA,color=S.color){if(rec.cls==='best'||rec.cls==='gut'
   const m1=material(t.fen());if(s*((m1.w-m1.b)-(m0.w-m0.b))>=2||(first&&(first.captured||first.san.includes('+'))&&rec.drop>=15))return'taktik_verpasst'}
  return'stellung'}
 const pkey=f=>f.split(' ').slice(0,4).join(' ');
-function addPuzzle(r){if(!r.bestUci||P.puzzles.some(p=>pkey(p.fen)===pkey(r.fenB)))return;
- P.puzzles.push({id:Date.now()+Math.random(),gid:S.gid,fen:r.fenB,color:S.color,no:r.no,best:r.bestUci,bestSan:r.best,bestV:r.before,line:r.bestNarr,lineSan:r.bestLine,played:r.san,reply:r.replyNarr,replySan:r.replyLine,theme:r.theme,box:0,due:Date.now()});saveProf()}
+function addPuzzle(r,o={gid:S.gid,color:S.color}){if(!r.bestUci||P.puzzles.some(p=>pkey(p.fen)===pkey(r.fenB)))return;
+ P.puzzles.push({id:Date.now()+Math.random(),...o,fen:r.fenB,no:r.no,best:r.bestUci,bestSan:r.best,bestV:r.before,line:r.bestNarr,lineSan:r.bestLine,played:r.san,reply:r.replyNarr,replySan:r.replyLine,theme:r.theme,box:0,due:Date.now()});saveProf()}
 async function playerMove(from,to,pr){const before=g.fen();const m=g.move({from,to,promotion:pr});if(!m)return;
  S.moves.push(m.from+m.to+(m.promotion||''));lastMv=m;sel=null;legal=[];arrows=[];const ply=S.moves.length-1;const my=gen;thinking=true;render();saveGame();
  let aB,aA;try{[aB,aA]=await Promise.all([ana(before),ana(g.fen())])}catch{thinking=false;if(my===gen){sys('Die Engine hat nicht geantwortet. Ich versuche es weiter.');engineMove()}return}
@@ -448,7 +452,7 @@ function renderBoard(){const el=$('board');el.textContent='';const B=grid(g.fen(
   el.appendChild(svg)}
  if(promo){const o=document.createElement('div');o.className='promo';for(const p of['q','r','b','n']){const bt=document.createElement('button');bt.setAttribute('aria-label',NAME[p]);bt.innerHTML=`<span class="pc ${myColor()}">${GL[p]}</span>`;
    bt.onclick=ev=>{ev.stopPropagation();const pm=promo;promo=null;mover()(pm.from,pm.to,p)};o.appendChild(bt)}o.onclick=()=>{promo=null;sel=null;legal=[];render()};el.appendChild(o)}}
-function renderInfo(){if(mode==='review')return renderReviewInfo();if(mode==='train'){const p=T.list[T.i];$('state').innerHTML=`<b>Fehler-Training</b> · Aufgabe ${T.i+1}/${T.list.length}${thinking?' · ich prüfe …':''}`;$('bUndo').disabled=true;const s=$('strip');s.textContent='';const e=document.createElement('span');e.className='empty';e.textContent=`Aus deiner Partie (Zug ${p.no}) · ${colorName(p.color)} am Zug`;s.appendChild(e);return}
+function renderInfo(){if(mode==='review')return renderReviewInfo();if(mode==='train'){const p=T.list[T.i];$('state').innerHTML=`<b>Fehler-Training</b> · Aufgabe ${T.i+1}/${T.list.length}${thinking?' · ich prüfe …':''}`;$('bUndo').disabled=true;const s=$('strip');s.textContent='';const e=document.createElement('span');e.className='empty';e.textContent=`Aus deiner ${p.imp?'importierten ':''}Partie (Zug ${p.no}) · ${colorName(p.color)} am Zug`;s.appendChild(e);return}
  const a=anaNow(g.fen());const fill=$('evalFill');$('evalbar').classList.toggle('off',!set.showEval);
  let share=.5;if(a){share=wp(a.value);if(S.color==='b')share=1-share}
  fill.style.width=(share*100)+'%';fill.style.background=S.color==='w'?'var(--wp)':'var(--bp)';$('evalbar').style.background=S.color==='w'?'var(--bp)':'var(--wp)';
@@ -483,7 +487,7 @@ Stil:
 - Bei einer Tipp-Anfrage verrätst du den Zug nicht, nur worauf er achten soll.
 - Steht unten ein Lernfokus und passt er, verknüpfe einen Hinweis damit (höchstens ein Satz). Sonst erwähne keinen Lernfokus.
 - Die App hat eigene Knöpfe (Zurücknehmen, Besseren Zug zeigen, Weiterspielen). Erwähne sie nicht.`;
-function context(kind,at){if(mode==='review')return reviewContext(at??R.cur);const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=[];const a=anaNow(fen);
+function context(kind,at){if(mode==='review')return kind==='whole'?wholeContext():reviewContext(at??R.cur)+(kind==='free'&&R.fin?'\n\nÜBERBLICK ÜBER DIE GANZE PARTIE (nutze ihn, wenn die Frage die Partie insgesamt oder eine andere Stelle betrifft):\n'+wholeFacts():'');const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=[];const a=anaNow(fen);
  if(mode==='train'){const p=T.list[T.i];L.push('Folgen-Schreibweise: Figur Startfeld-Zielfeld, x schlägt, [S] geschlagene Figur (B = Bauer), + Schach, # Matt.');
   L.push(`TRAININGSAUFGABE aus einer früheren Partie. Der Schüler spielt ${colorName(p.color)} und sucht den stärksten Zug. In der Partie spielte er hier ${p.played} (${THEMES[p.theme]?THEMES[p.theme][0]:'Fehler'}).`);
   L.push('Figuren: '+pieceList(fen),...facts(fen));
@@ -519,7 +523,7 @@ function threatFacts(t){if(!t.drohungen)return t.hinweis;const me=g.turn()===S.c
   `Gefährdete Figuren von ${am}${me?' (des Schülers)':''}: ${t.bedroht.join('; ')||'keine'}`,`Gefährdete Figuren von ${t.drohende_seite}${me?' (Chance für den Schüler)':''}: ${t.drohend.join('; ')||'keine'}`].join('\n')}
 function md(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>')}
 let mid=Date.now();
-function push(m){m.id=++mid;if(mode==='train')m.train=true;if(mode==='review'&&m.who==='me'&&m.at==null)m.at=R.cur;chatList().push(m);renderChat();return m}
+function push(m){m.id=++mid;if(mode==='train')m.train=true;if(mode==='review'&&m.who==='me'&&m.at==null&&!m.whole)m.at=R.cur;chatList().push(m);renderChat();return m}
 const sys=t=>{push({who:'sys',text:t});saveGame()};
 const coachSay=t=>push({who:'coach',text:t});
 function scrollChat(){const box=$('msgs');const last=box.lastElementChild;if(!last)return;if(last.offsetHeight>box.clientHeight-16)box.scrollTop+=last.getBoundingClientRect().top-box.getBoundingClientRect().top-8;else box.scrollTop=box.scrollHeight}
@@ -548,10 +552,11 @@ function fallback(kind){if(mode==='review')return'Für Erklärungen in Worten br
 let queue=[];
 function syncSend(){$('bSend').textContent=asking&&!$('q').value.trim()?'Stopp':'Senden'}
 /* Standard-Knöpfe: Die Engine antwortet sofort (wartet nicht hinter einer laufenden KI-Antwort), der KI-Coach erklärt danach. */
-const ENG_KINDS=new Set(['last','best','threat','hint','trade']),REV_KINDS=new Set(['why','best']);
-async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silent){push({who:'me',text:o.label||q});o.silent=true}
+const ENG_KINDS=new Set(['last','best','threat','hint','trade']),REV_KINDS=new Set(['why','best','whole']);
+async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silent){push({who:'me',text:o.label||q,whole:o.kind==='whole'});o.silent=true}
  if(!o.msg&&(mode==='game'&&ENG_KINDS.has(o.kind)||mode==='review'&&REV_KINDS.has(o.kind))){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …'});o.msg=m;
   let h='';try{h=await engineHint(o.kind)}catch{}if(my0!==gen)return;
+  if(o.kind==='whole'&&!h){m.pending=false;m.status='';m.text='Die Analyse dieser Partie ist noch nicht fertig. Versuch es gleich noch einmal.';upd(m);return}
   m.eng=h||'';m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
   if(!sample){m.pending=false;m.status='';if(!h)m.text=fallback(o.kind);upd(m);saveGame();return}
   upd(m);saveGame()}
@@ -567,7 +572,7 @@ async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silen
  let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
  if(o.kind==='threat'&&mode==='game')try{checks=threatFacts(await threats())}catch{}
  const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted)setSt('Coach formuliert …');
- const seen=m.eng&&o.kind!=='mistake'?`\nDer Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine: „${m.eng.replace(/\*\*/g,'')}“. Wiederhole sie nicht, erkläre in 2–4 Sätzen das Warum dahinter.`:'';
+ const seen=m.eng&&o.kind!=='mistake'?`\nDer Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine: „${m.eng.replace(/\*\*/g,'')}“. ${o.kind==='whole'?'Wiederhole ihre Zahlen nicht, deute sie.':'Wiederhole sie nicht, erkläre in 2–4 Sätzen das Warum dahinter.'}`:'';
  const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':mode==='review'?'Nachbesprechung':'Aktuelle Partie'} ===\n${context(o.kind,o.at)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}${seen}`;
  try{const r=await sample(prompt,{signal:my.signal,onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
   const st=r.stats;if(st)m.timing=timing(st,performance.now()-t0,tFirst,tPre,r.model)}
@@ -641,12 +646,12 @@ $('q').addEventListener('input',syncSend);
 /* ---------- Fehler-Training (Aufgaben aus eigenen Fehlern, Leitner-Wiederholung) ---------- */
 function startTraining(){if(mode==='review')closeReview();if(mode==='train')return;if(thinking||asking){flash('Einen Moment, ich rechne noch …');return}
  const list=due().sort((a,b)=>a.box-b.box||a.due-b.due).slice(0,10);$('sheet').hidden=true;
- if(!list.length){sys(P.puzzles.length?'Gerade ist keine Aufgabe fällig. Die nächsten kommen nach Plan wieder.':'Noch keine Aufgaben: Sie entstehen automatisch aus deinen Fehlern in Partien.');return}
+ if(!list.length){sys(P.puzzles.length?'Gerade ist keine Aufgabe fällig. Die nächsten kommen nach Plan wieder.':'Noch keine Aufgaben: Sie entstehen automatisch aus deinen Fehlern in Partien, auch in importierten.');return}
  gen++;mode='train';T={list,i:0,ok:0,done:0};sys(`Fehler-Training: ${list.length} Aufgabe${list.length>1?'n':''} aus deinen Partien.`);loadPuzzle()}
 function loadPuzzle(){const p=T.list[T.i];g=new Chess(p.fen);flipped=p.color==='b';lastMv=null;sel=null;legal=[];arrows=[];promo=null;T.tries=0;T.solved=false;thinking=false;
  push({who:'coach',text:`**Aufgabe ${T.i+1} von ${T.list.length}** · Du spielst ${colorName(p.color)}. In deiner Partie kam hier **${p.played}**. Finde den stärksten Zug.`});render();ana(p.fen).catch(()=>{})}
 function tsay(text,done){if(done)for(const x of S.chat)if(x.acts)x.used=true;push({who:'coach',text,acts:done?(T.i+1<T.list.length?[['next','Nächste Aufgabe','pri'],['end','Training beenden','']]:[['end','Training abschließen','pri']]):null})}
-function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
+function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
 function settle(p,ok){T.solved=true;T.done++;if(ok&&T.tries===0){T.ok++;p.box++}else p.box=ok?Math.max(1,p.box):0;
  if(p.box>=5){P.puzzles=P.puzzles.filter(x=>x!==p);P.learned=(P.learned||0)+1}else p.due=Date.now()+Math.max(1,BOXDAYS[p.box])*864e5-36e5;saveProf()}
 async function trainMove(from,to,pr){const p=T.list[T.i];if(T.solved)return;const m=g.move({from,to,promotion:pr});if(!m)return;lastMv=m;sel=null;legal=[];thinking=true;render();const my=gen;
@@ -704,10 +709,15 @@ async function runAna(){if(!R||R.busy||R.fin)return;const r0=R,my=gen;R.busy=tru
 function accR(){const s={me:[],opp:[]},c={patzer:0,fehler:0,ungenau:0,chance:0,best:0};
  for(let k=0;k<R.n;k++){const r=recR(k);if(!r)continue;(r.mine?s.me:s.opp).push(accOf(r.drop));if(r.mine&&c[r.cls]!=null)c[r.cls]++}
  const av=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;return{me:av(s.me),opp:av(s.opp),c}}
-function finishAna(){R.fin=true;const a=accR();R.rec.acc={me:a.me,opp:a.opp};saveImp(true);renderReviewInfo();
+/* Die schwersten eigenen Fehler einmal je Partie ins Fehler-Training (rec.pz merkt sich das, auch wenn die Aufgabe später gelernt ist). */
+function importPuzzles(km){const rec=R.rec;if(!rec.pz){for(const r of km.slice(0,PUZ_PER_GAME))addPuzzle(r,{gid:rec.id,color:R.color,imp:1});rec.pz=1;renderTrainBtn()}
+ return P.puzzles.filter(p=>p.imp&&p.gid===rec.id).length}
+function finishAna(){R.fin=true;const a=accR();R.rec.acc={me:a.me,opp:a.opp};
  const km=[];for(let k=0;k<R.n;k++){const r=recR(k);if(r&&r.mine&&FLAG.has(r.cls))km.push(r)}km.sort((x,y)=>y.drop-x.drop);
+ const nP=importPuzzles(km);saveImp(true);renderReviewInfo();
  push({who:'coach',local:true,keep:true,text:`**Analyse fertig** · Genauigkeit: du ${a.me??'–'} %, dein Gegner ${a.opp??'–'} %\nDeine Züge: `+[[a.c.best,'beste'],[a.c.patzer,'Patzer'],[a.c.fehler,'Fehler'],[a.c.ungenau,'ungenau'],[a.c.chance,'× Matt übersehen']].filter(([x],j)=>x||!j).map(([x,t])=>x+(t[0]==='×'?'':' ')+t).join(' · ')+
-  (km.length?`\n**Schlüsselmomente** – antippen springt hin:`:'\nKeine groben Fehler von dir in dieser Partie.'),acts:km.slice(0,3).map(r=>['go:'+(r.k+1),`${r.no} ${r.san}${MARK[r.cls]}`,''])})}
+  (nP?`\n${nP} Übungsaufgabe${nP>1?'n':''} aus dieser Partie ${nP>1?'liegen':'liegt'} im Fehler-Training (Zielscheibe oben).`:'')+
+  (km.length?`\n**Schlüsselmomente** – antippen springt hin:`:'\nKeine groben Fehler von dir in dieser Partie.'),acts:[...km.slice(0,3).map(r=>['go:'+(r.k+1),`${r.no} ${r.san}${MARK[r.cls]}`,'']),['whole','Ganze Partie auswerten','pri']]})}
 function arrowFor(i){const r=i>0?recR(i-1):null;return r&&r.ok&&FIX.has(r.cls)&&r.bestUci?[{uci:r.bestUci,color:'#1f9d5c'}]:[]}
 function goTo(i){if(mode!=='review')return;i=Math.max(0,Math.min(R.n,i));R.cur=i;g=new Chess(R.fens[i]);lastMv=i?R.mv[i-1]:null;sel=null;legal=[];promo=null;arrows=arrowFor(i);render();runAna()}
 function nextMistake(){for(let d=0;d<R.n;d++){const k=(R.cur+d)%R.n;const r=recR(k);if(r&&r.mine&&r.ok&&FLAG.has(r.cls)){goTo(k+1);return}}
@@ -743,12 +753,13 @@ $('board').addEventListener('touchend',e=>{if(!swipe||mode!=='review')return;con
 $('bNext').onclick=()=>{if(mode==='review')goTo(R.cur+1)};
 /* Knöpfe und Engine-Antworten in der Analyse */
 const RCHIPS=[['why','Warum?','Warum war der angezeigte Zug gut oder schlecht? Was wäre besser gewesen, und welche Idee steckt dahinter?'],
- ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['end','Beenden','']];
-function reviewChip(k,l,q){if(k==='end')return closeReview();if(k==='next')return nextMistake();
+ ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['whole','Fazit',''],['end','Beenden','']];
+function reviewChip(k,l,q){if(k==='end')return closeReview();if(k==='next')return nextMistake();if(k==='whole')return askWhole();
  if(k==='why'&&!R.cur){flash('Wähle zuerst einen Zug: ▶, wischen oder in die Zugleiste tippen.');return}
  if(k==='best'){const a=evAt(R.cur);if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}
  ask(q,{label:l,kind:k})}
 async function reviewHint(kind){const r0=R,i=R.cur,same=()=>R===r0&&mode==='review'&&R.cur===i;
+ if(kind==='whole'){runAna();await waitFor(()=>R!==r0||r0.fin,60000);return R===r0&&R.fin?wholeText():''}
  if(kind==='why'){if(!i)return'';await waitFor(()=>!same()||(recR(i-1)&&recR(i-1).ok),20000);if(!same())return'';const r=recR(i-1);if(!r||!r.ok)return'';
   const who=r.mine?`Dein Zug **${r.no} ${r.san}**`:`Der Zug **${r.no} ${r.san}** deines Gegners`;
   if(r.cls==='best')return`${who} war der beste Zug.`;
@@ -772,6 +783,50 @@ function reviewContext(i){const fen=R.fens[i],mc=R.color,t=new Chess(fen),turn=t
  if(r&&r.ok)L.push(`Zuletzt gespielter Zug (${r.mine?'vom Schüler':'vom Gegner'}): ${r.no} ${r.san}, Urteil: ${CN[r.cls]}${r.cls==='chance'?` (Matt in ${r.mate} verpasst)`:''}${r.theme?', Fehlerart: '+THEMES[r.theme][0]:''}.${r.cls==='best'?'':`\n  Besser war ${r.best}: ${r.bestSay||r.bestNarr||r.bestLine}\n  Stärkste Antwort auf ${r.san}: ${r.replySay||r.replyNarr||r.replyLine}`}`);
  if(i<R.n)L.push(`So ging die Partie tatsächlich weiter: ${say(fen,R.rec.moves.slice(i,i+4),4)}`);
  return L.join('\n')}
+/* Auswertung der ganzen Partie: Die Engine-Zahlen stehen fest, die KI deutet sie nur.
+   Phasen: Endspiel ab höchstens 6 Figuren (ohne Könige und Bauern, beide Seiten zusammen), davor bis Zug 10 Eröffnung, sonst Mittelspiel. */
+const PHASES=['Eröffnung','Mittelspiel','Endspiel'];
+function phasesR(){let ph=0;return R.mv.map((m,k)=>{const f=R.fens[k].split(' ');const p=(f[0].match(/[nbrq]/gi)||[]).length<=6?2:+f[5]<=10?0:1;return ph=Math.max(ph,p)})}
+function wholeR(){const s=R.color==='w'?1:-1,rs=R.mv.map((m,k)=>recR(k)).filter(Boolean),phs=phasesR(),av=a=>a.length?Math.round(a.reduce((x,r)=>x+accOf(r.drop),0)/a.length):null;
+ const ph=PHASES.map((name,i)=>{const x=rs.filter(r=>phs[r.k]===i);if(!x.length)return null;const me=x.filter(r=>r.mine),op=x.filter(r=>!r.mine);
+  return{name,from:parseInt(x[0].no),to:parseInt(x.at(-1).no),n:me.length,me:av(me),opp:av(op),end:R.rec.ev[x.at(-1).k+1].v,mate:new Chess(R.fens[x.at(-1).k+1]).in_checkmate()}}).filter(Boolean);
+ const heavy=a=>a.filter(r=>r.drop>=10).sort((x,y)=>y.drop-x.drop),res=resWord(R.rec),mine=heavy(rs.filter(r=>r.mine)),opp=heavy(rs.filter(r=>!r.mine));
+ const turn=(res==='Niederlage'?mine:res==='Sieg'?opp:[...mine,...opp].sort((x,y)=>y.drop-x.drop))[0]||null;
+ const gifts=opp.filter(r=>r.k+1<R.n),used=gifts.filter(r=>recR(r.k+1).drop<10).length;
+ const val=R.rec.ev.map(e=>s*e.v),hi=val.indexOf(Math.max(...val)),lo=val.indexOf(Math.min(...val));
+ const th={};for(const r of rs)if(r.mine&&r.theme&&FLAG.has(r.cls))th[r.theme]=(th[r.theme]||0)+1;
+ return{res,ph,mine,opp,turn,gifts:gifts.length,used,hi,hiV:val[hi],lo,loV:val[lo],themes:Object.entries(th).sort((a,b)=>b[1]-a[1]),acc:accR(),nMe:rs.filter(r=>r.mine).length}}
+const phText=p=>`${p.name} (Zug ${p.from}${p.to>p.from?'–'+p.to:''}): ${p.n<3?`nur ${p.n} ${p.n===1?'Zug':'Züge'} von dir`:`du ${p.me} %${p.opp!=null?`, Gegner ${p.opp} %`:''}`}, am Ende ${p.mate?'Matt':words(p.end,R.color).replace('du stehst','stehst du').replace('dein Gegner steht','steht dein Gegner').replace('du hast','hast du')}`;
+const leadLost=w=>w.res!=='Sieg'&&w.hiV>=300?`Nach ${posLabel(w.hi)} standst du auf Gewinn, hast die Partie aber nicht gewonnen.`:w.res==='Sieg'&&w.loV<=-300?`Nach ${posLabel(w.lo)} stand dein Gegner auf Gewinn, du hast die Partie noch gedreht.`:'';
+function wholeText(){const w=wholeR(),a=w.acc,t=w.turn,L=[];
+ L.push(`**Ganze Partie: ${w.res}**${R.rec.term?` (${R.rec.term})`:''} · Genauigkeit: du ${a.me??'–'} %, dein Gegner ${a.opp??'–'} %`);
+ for(const p of w.ph)L.push('• '+phText(p));
+ if(t)L.push(`**Größter Umschwung:** ${t.no} ${t.san}${MARK[t.cls]} (${t.mine?'dein Zug':'Zug deines Gegners'}). Davor: ${words(t.before,R.color)}, danach: ${words(t.after,R.color)}. Besser war ${t.best}.`);
+ else L.push('**Größter Umschwung:** keiner, die Partie ist nicht durch einen einzelnen Zug gekippt.');
+ const ll=leadLost(w);if(ll)L.push(ll);
+ if(w.gifts)L.push(`**Fehler deines Gegners genutzt:** ${w.used} von ${w.gifts}`);
+ const top=w.themes[0]&&w.themes[0][1]>1?w.themes[0]:null,worst=w.mine.find(r=>r.theme);  // „häufigster“ erst ab zwei gleichen Fehlern
+ if(top)L.push(`**Dein häufigster Fehler:** ${THEMES[top[0]][0]} (${top[1]}×). ${THEMES[top[0]][1]}`);
+ else if(worst)L.push(`**Dein schwerster Fehler:** ${worst.no} ${worst.san} (${THEMES[worst.theme][0]}). ${THEMES[worst.theme][1]}`);
+ return L.join('\n')}
+function wholeFacts(){const w=wholeR(),L=[],mc=R.color;
+ const one=r=>`- ${r.no} ${r.san} (${CN[r.cls]}${r.theme?', '+THEMES[r.theme][0]:''}; ${PHASES[phasesR()[r.k]]}). Davor: ${words(r.before,mc)}, danach: ${words(r.after,mc)}. Besser war ${r.best}: ${r.bestSay}. Stärkste Antwort auf ${r.san}: ${r.replySay||'keine'}`;
+ L.push(`Ergebnis für den Schüler: ${w.res}${R.rec.term?' ('+R.rec.term+')':''}. Der Schüler spielte ${colorName(mc)}. Beste Züge: ${w.acc.c.best} von ${w.nMe}.`);
+ L.push('Züge (?? Patzer, ? Fehler, ?! ungenau): '+pgnR(R.n,160));
+ L.push('Phasen (Genauigkeit 0–100):',...w.ph.map(p=>'- '+phText(p)));
+ const ll=leadLost(w);if(ll)L.push(ll);
+ if(w.gifts)L.push(`Grobe Fehler des Gegners: ${w.gifts}, davon hat der Schüler im nächsten Zug ${w.used} richtig beantwortet.`);
+ L.push('Wichtigste Fehler des Schülers, schwerster zuerst:',...(w.mine.length?w.mine.slice(0,4).map(one):['- keine groben Fehler']));
+ if(w.opp.length)L.push('Wichtigste Fehler des Gegners:',...w.opp.slice(0,2).map(one));
+ if(w.themes.length)L.push('Fehlerarten des Schülers: '+w.themes.map(([t,c])=>`${THEMES[t][0]} ${c}× (Gewohnheit dagegen: ${THEMES[t][1]})`).join('; '));
+ return L.join('\n')}
+const wholeContext=()=>`AUSWERTUNG einer ganzen, bereits gespielten Partie gegen einen menschlichen Gegner. Es geht um den gesamten Verlauf, nicht um eine einzelne Stellung.\n${wholeFacts()}`;
+const askWhole=()=>ask(`Werte die ganze Partie aus. Für diese Antwort gilt statt der 2–4 Sätze: vier kurze Absätze, jeder beginnt mit einer fetten Überschrift, zusammen höchstens 160 Wörter.
+**Verlauf:** Wie lief die Partie, und wo ist sie gekippt?
+**Das war gut:** Eine Stärke, die sich aus den Angaben oben belegen lässt.
+**Das hat dich gebremst:** Der wichtigste Fehler oder das Muster mehrerer Fehler, mit Zug und Grund.
+**Daran arbeitest du:** Genau eine Gewohnheit für die nächste Partie.
+Lobe nichts, was die Angaben nicht hergeben.`,{label:'Wie war die Partie insgesamt?',kind:'whole'});
 /* Öffnen und Schließen */
 async function openReview(rec){$('imp').hidden=true;if(asking)asking.abort();
  if(mode==='train')endTraining(true);
@@ -830,7 +885,7 @@ function pgnGo(color){const p=parsePgn($('pgnIn').value);if(p.err){impNote('pgnN
  const st=imp.games.find(x=>x.id===id);if(st&&(!color||st.color===color)){pgnClear();return openReview(st)}
  const w={n:hv(h.White)||'Weiß',elo:hv(h.WhiteElo)},b={n:hv(h.Black)||'Schwarz',elo:hv(h.BlackElo)};
  const col=color||meIs(w.n,b.n,set.cc);if(!col){$('pgnSide').hidden=false;impNote('pgnNote','Dein Name kommt in der Partie nicht vor. Wähle deine Farbe.');return}
- if(st)imp.games.splice(imp.games.indexOf(st),1);pgnClear();
+ if(st){imp.games.splice(imp.games.indexOf(st),1);P.puzzles=P.puzzles.filter(p=>p.gid!==st.id);saveProf()}pgnClear();  // andere Farbe gewählt: Aufgaben der falschen Seite entfernen
  const d=hv(h.UTCDate)||hv(h.Date),dm=/^(\d{4})\.(\d{2})\.(\d{2})$/.exec(d);
  openReview({id,src:'pgn',url:/^https?:/.test(id)?id:'',w,b,res:h.Result||'*',term:termText(h.Termination),date:dm?Date.UTC(+dm[1],dm[2]-1,+dm[3]):0,tc:tcText(h.TimeControl,''),color:col,start:p.start,moves:p.moves,ev:null,acc:null})}
 function gameRow(o){const b=document.createElement('button');b.className='gi';b.disabled=!!o.off;
@@ -881,13 +936,15 @@ $('bKeyDel').onclick=()=>{const p=provDraft;ZLLM.save(p,'','');sample=ZLLM.makeS
  sys(sample?`${ZLLM.LABEL[p]}-Schlüssel gelöscht. Der Coach nutzt jetzt ${ZLLM.LABEL[ZLLM.load().provider]}.`:'Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
 function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;
  $('bTrain2').disabled=!dn;$('bTrain2').textContent=dn?`Fehler-Training starten (${dn} fällig)`:'Gerade keine Aufgabe fällig';
- if(!n){el.innerHTML='<p class="note">Noch keine Partie ausgewertet. Nach jeder Partie siehst du hier Genauigkeit, deine häufigsten Fehler und Übungsaufgaben daraus.</p>';return}
+ const IG=imp.games.filter(x=>x.acc&&x.acc.me!=null),ir=w=>IG.filter(x=>resWord(x)===w).length,ip=P.puzzles.filter(p=>p.imp).length;
+ const impRow=IG.length?`<ul class="themes" id="progImp"><li><span>Importierte Partien: ${IG.length} · ${ir('Sieg')} S, ${ir('Remis')} R, ${ir('Niederlage')} N</span><small>Ø ${Math.round(IG.reduce((s,x)=>s+x.acc.me,0)/IG.length)} % · ${ip} Aufgabe${ip===1?'':'n'}</small></li></ul>`:'';
+ if(!n){el.innerHTML='<p class="note">Noch keine Partie gegen die Engine ausgewertet. Nach jeder Partie siehst du hier Genauigkeit, deine häufigsten Fehler und Übungsaufgaben daraus.</p>'+impRow;return}
  const cnt=r=>P.games.filter(x=>x.res===r).length;const avg=a=>a.length?Math.round(a.reduce((s,x)=>s+x.acc,0)/a.length):null;const last=avg(G.slice(-5)),before=avg(G.slice(-10,-5));
  const tr=last!=null&&before!=null?(last-before>=2?` · ▲ ${last-before}`:last-before<=-2?` · ▼ ${before-last}`:' · gleich'):'';
  const top=Object.entries(themeCounts(10)).filter(([t])=>THEMES[t]).sort((a,b)=>b[1]-a[1]).slice(0,3);
  el.innerHTML=`<div class="kpis"><div class="kpi"><b>${n}</b><span>Partien · ${cnt('sieg')} S, ${cnt('remis')} R, ${cnt('niederlage')} N</span></div><div class="kpi"><b>${last??'–'} %</b><span>Genauigkeit, letzte 5${tr}</span></div><div class="kpi"><b>${dn}</b><span>Aufgaben fällig · ${P.learned||0} gelernt</span></div></div>`+
   (G.length>1?`<div class="spark" role="img" aria-label="Genauigkeit der letzten ${Math.min(12,G.length)} Partien">${G.slice(-12).map(x=>`<i style="height:${Math.max(4,x.acc)}%" title="${x.acc} %"></i>`).join('')}</div>`:'')+
-  (top.length?`<ul class="themes">${top.map(([k,c])=>`<li><span>${esc(THEMES[k][0])}</span><small>${c}× in den letzten Partien</small></li>`).join('')}</ul>`:'')}
+  (top.length?`<ul class="themes">${top.map(([k,c])=>`<li><span>${esc(THEMES[k][0])}</span><small>${c}× in den letzten Partien</small></li>`).join('')}</ul>`:'')+impRow}
 function syncSheet(){renderProg();$('optAdapt').checked=set.adapt;[...$('segColor').children].forEach(b=>b.classList.toggle('on',b.dataset.c===set.pref));$('elo').value=set.elo;$('eloTxt').textContent=set.elo+' Elo';$('optAuto').checked=set.auto;$('optEval').checked=set.showEval;$('optTimes').checked=set.times}
 $('bSet').onclick=openSheet;$('bClose').onclick=()=>{$('sheet').hidden=true};$('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))$('sheet').hidden=true});
 $('segColor').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;set.pref=b.dataset.c;saveSet();syncSheet()});
