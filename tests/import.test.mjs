@@ -235,6 +235,9 @@ try {
       const game = spans.find(x => x.go), one = spans.find(x => x.n === 1), seq = spans.filter(x => x.n > 1).at(-1);
       ok(game && one && seq, 'Engine-Antwort: Partiezug, besserer Zug und Zugfolge sind antippbar');
       ok(await msg.locator('.txt .mv').count() === 0, 'Feld im KI-Text („auf e5“) wird nicht verlinkt');
+      /* Fund vom iPhone: „15… 0-0-O“ wurde als kurze Rochade gelesen und über eine Engine-Folge verlinkt */
+      const lk = await page.evaluate(() => ['Der Fehler 15… 0-0-O war schlecht.', 'Zug 99. Sxf7 gab es nie.', 'Nach 4. Sxe5-Manöver'].map(t => mdMv(t, { ctx: 7, why: true, last: null }, false)));
+      ok(!lk.some(h => h.includes('<span')), 'Zug mit Nummer, die zu keinem Partiezug passt, bleibt Text; Rochade wird nicht halb gelesen: ' + lk.join(' | '));
       const arrowsOnBoard = () => page.locator('#board svg.arrows g').count();
       const cur = () => state(page);
       await msg.locator('.eng .mv', { hasText: one.t }).first().click();

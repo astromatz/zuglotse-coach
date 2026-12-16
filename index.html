@@ -787,13 +787,15 @@ function goTo(i){if(mode!=='review')return;i=Math.max(0,Math.min(R.n,i));R.cur=i
 /* Züge im Coach-Text antippbar (nur Analyse). Ein Zug wird nur verlinkt, wenn er im Partieverlauf oder in einer Folge vorkommt,
    die die Engine selbst berechnet hat (dieselben Folgen bekommt die KI). Sonst bleibt er normaler Text: lieber kein Pfeil als ein falscher.
    Bezugsstellung: die der Frage; ein Partiezug mit Nummer („4. Sxe5“) setzt sie für die folgenden Züge neu.
+   Passt ein Zug mit Nummer zu keinem Partiezug, bleibt er Text (sonst fand sich z. B. für „15… 0-0-O“ eine kurze Rochade in einer Folge).
+   Rochade in jeder Schreibweise (0-0-0, O-O-O, gemischt); ein Zug direkt vor einem Bindestrich wird nie nur zum Teil erkannt.
    Bloße Bauernzüge („d3“) nur mit Nummer, in einer Zugfolge oder fett in einer Engine-Antwort, weil Felder im Text genauso aussehen. */
-const MV_RE=/(?:(\d{1,3}) ?(\.\.\.|…|\.) ?)?([KDTLS][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[DTLS])?|0-0-0|0-0|O-O-O|O-O)([+#])?([!?]{1,2})?(?![\wäöüÄÖÜß])/g;
+const MV_RE=/(?:(\d{1,3}) ?(\.\.\.|…|\.) ?)?([KDTLS][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[DTLS])?|[0O]-[0O](?:-[0O])?)([+#])?([!?]{1,2})?(?![\wäöüÄÖÜß-])/g;
 const mvKey=t=>{t=t.replace(/[+#!?]/g,'').replace(/O/g,'0');if(t==='0-0'||t==='0-0-0')return t;const m=/^([KDTLS]?)([a-h]?[1-8]?)x?([a-h][1-8])(=[DTLS])?$/.exec(t);return m?(m[1]||'P'+m[2].replace(/\d/g,''))+m[3]+(m[4]||''):t};
 function mvLines(p){if(p<0||p>R.n)return[];const L=[{p,g:1,san:R.mv.slice(p,p+6).map(x=>de(x.san))}],a=evAt(p);if(a)for(const c of a.cands)L.push({p,san:c.line,uci:c.pv});return L}
 function mvHit(st,L,j){st.last={key:mvKey(L.san[j]),ply:L.p+j};return L.g?{go:L.p+j+1}:{at:L.p,uci:L.uci.slice(0,j+1)}}
 function mvFind(st,key,no){
- if(no){for(let k=0;k<R.n;k++)if(noOf(R.fens[k])===no&&mvKey(de(R.mv[k].san))===key){st.ctx=k+1;st.why=true;return mvHit(st,mvLines(k)[0],0)}}
+ if(no){for(let k=0;k<R.n;k++)if(noOf(R.fens[k])===no&&mvKey(de(R.mv[k].san))===key){st.ctx=k+1;st.why=true;return mvHit(st,mvLines(k)[0],0)}return null}
  if(st.ctx==null)return null;const Ls=(st.why?[st.ctx-1,st.ctx]:[st.ctx,st.ctx-1]).flatMap(mvLines);
  // Zugfolge: zuerst eine Folge (Partie oder Engine), in der der vorige Zug an derselben Stelle steht und dieser direkt danach
  if(st.last)for(const L of Ls){const j=st.last.ply+1-L.p;if(j>=1&&L.san[j]&&mvKey(L.san[j-1])===st.last.key&&mvKey(L.san[j])===key)return mvHit(st,L,j)}
