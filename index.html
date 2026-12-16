@@ -127,7 +127,12 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .strip{position:relative}
 .app.review .strip .m{cursor:pointer}.strip .m.opp{opacity:.6}.strip .m.cur{outline:2px solid var(--accent);outline-offset:-1px;opacity:1}
 .app.review .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.app.review .chips button{padding:4px 10px}
-@media (max-width:440px){.app.review .chips{gap:4px;padding-inline:10px}.app.review .chips button{padding:4px 7px;font-size:13px}}
+@media (max-width:440px){.app.review .chips{gap:3px;padding-inline:8px}.app.review .chips button{padding:4px 6px;font-size:12.5px}}
+/* Analyse auf dem Handy: Eingabefeld erst nach ✎, Brett wahlweise klein (die Wahl steht in zlc_set) */
+.app.review .ask{display:none}.app.review.askopen .ask{display:flex}
+#bAsk{min-width:36px}#bSize{display:none}#bSize svg{width:20px;height:20px}
+@media (orientation:portrait) and (max-width:599px){.app.review #bSize{display:grid;place-items:center}.app.review.small .play{--bs:min(calc(100vw - 24px),260px)}.app.review.small .play>:not(.board){width:100%}}
+.msg .mv{color:var(--accent);text-decoration:underline dotted;text-underline-offset:3px;cursor:pointer;-webkit-tap-highlight-color:transparent}.msg .mv:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-radius:3px}
 .msg .at{display:block;background:none;border:0;padding:0;min-height:0;margin:0 0 2px;font-size:12px;color:inherit;opacity:.85;text-decoration:underline}
 .glist{display:grid;gap:6px;margin-top:8px}
 .gi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px}
@@ -180,7 +185,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
   <div class="evalbar" id="evalbar" title="Bewertung"><i id="evalFill"></i></div>
   <div class="graph" id="graph" role="img" aria-label="Verlauf der Bewertung, antippen springt zum Zug"></div>
   <div class="board" id="board" aria-label="Schachbrett"></div>
-  <div class="ctrl"><button id="bUndo" aria-label="Zug zurücknehmen">↶</button><button id="bNext" aria-label="Nächster Zug">▶</button><button id="bFlip" aria-label="Brett drehen">⇅</button><div class="strip" id="strip"></div></div>
+  <div class="ctrl"><button id="bUndo" aria-label="Zug zurücknehmen">↶</button><button id="bNext" aria-label="Nächster Zug">▶</button><button id="bFlip" aria-label="Brett drehen">⇅</button><button id="bSize" aria-label="Brett verkleinern"></button><div class="strip" id="strip"></div></div>
  </section>
  <section class="coach" aria-label="Coach-Chat">
   <div class="remind" id="remind" hidden><span id="remindTxt"></span><button class="pri" id="bRemind">Sichern</button><button id="bRemindLater">Später</button></div>
@@ -478,7 +483,7 @@ function newGame(){if(mode==='review')closeReview();if(mode==='train')endTrainin
 function resume(){if(S.over||S.paused!=null)return;if(g.turn()!==S.color)engineMove();else ana(g.fen()).then(()=>render()).catch(()=>{})}
 
 /* ---------- Brett ---------- */
-function render(){const app=document.querySelector('.app');app.classList.toggle('paused',mode==='game'&&S.paused!=null);app.classList.toggle('train',mode==='train');app.classList.toggle('review',mode==='review');$('bImp').classList.toggle('on',mode==='review');const bu=$('bUndo');bu.textContent=mode==='review'?'◀':'↶';bu.setAttribute('aria-label',mode==='review'?'Vorheriger Zug':'Zug zurücknehmen');renderBoard();renderInfo();renderChips();renderTrainBtn()}
+function render(){const app=document.querySelector('.app');app.classList.toggle('paused',mode==='game'&&S.paused!=null);app.classList.toggle('train',mode==='train');app.classList.toggle('review',mode==='review');$('bImp').classList.toggle('on',mode==='review');const bu=$('bUndo');bu.textContent=mode==='review'?'◀':'↶';bu.setAttribute('aria-label',mode==='review'?'Vorheriger Zug':'Zug zurücknehmen');renderBoard();renderInfo();renderChips();syncAsk();syncSize();renderTrainBtn()}
 function renderTrainBtn(){const n=due().length;const c=$('trainCnt');c.hidden=!n;c.textContent=n>9?'9+':n;$('bTrain').classList.toggle('on',mode==='train')}
 const mover=()=>mode==='train'?trainMove:playerMove;
 function renderBoard(){const el=$('board');el.textContent='';const B=grid(g.fen());const lm=new Set(lastMv?[lastMv.from,lastMv.to]:[]);const lg=new Map(legal.map(m=>[m.to,m]));
@@ -577,8 +582,9 @@ function renderChat(){const box=$('msgs');box.textContent='';for(const m of chat
 function msgEl(m){const d=document.createElement('div');d.className='msg '+m.who;d.dataset.id=m.id;
  if(mode==='review'&&m.who==='me'&&m.at!=null){const b=document.createElement('button');b.className='at';b.textContent='bei '+posLabel(m.at);b.onclick=()=>goTo(m.at);d.appendChild(b)}
  if(m.who==='coach'&&m.kind==='mistake'){const b=document.createElement('span');b.className='badge '+m.cls;b.textContent=`${CN[m.cls]}: ${m.label}`;d.appendChild(b)}
- const t=document.createElement('div');t.className='txt';if(m.eng){const e=document.createElement('div');e.className='eng';e.innerHTML=md(m.eng);d.appendChild(e)}
- if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=md(m.text);if(m.text||m.pending)d.appendChild(t);
+ const mv=mode==='review'&&m.who==='coach',st=()=>({ctx:m.k==='whole'?null:m.ref??null,why:m.k==='why',last:null});
+ const t=document.createElement('div');t.className='txt';if(m.eng){const e=document.createElement('div');e.className='eng';e.innerHTML=mv?mdMv(m.eng,st(),true):md(m.eng);d.appendChild(e)}
+ if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=mv?mdMv(m.text,st(),false):md(m.text);if(m.text||m.pending)d.appendChild(t);
  if(set.times&&m.timing&&!m.pending){const s=document.createElement('span');s.className='tm';s.textContent=m.timing;d.appendChild(s)}
  if(m.acts&&!m.used){const a=document.createElement('div');a.className='acts';for(const[k,l,c]of m.acts){const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.onclick=()=>{if(!m.keep)m.used=true;tact(k)};a.appendChild(b)}d.appendChild(a)}
  if(mode==='game'&&m.kind==='mistake'&&S.paused===m.ply&&S.chat.filter(x=>x.kind==='mistake'&&x.ply===m.ply).at(-1)===m){const a=document.createElement('div');a.className='acts';
@@ -600,15 +606,15 @@ function syncSend(){$('bSend').textContent=asking&&!$('q').value.trim()?'Stopp':
 /* Standard-Knöpfe: Die Engine antwortet sofort (wartet nicht hinter einer laufenden KI-Antwort), der KI-Coach erklärt danach. */
 const ENG_KINDS=new Set(['last','best','threat','hint','trade']),REV_KINDS=new Set(['why','best','whole']);
 async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silent){push({who:'me',text:o.label||q,whole:o.kind==='whole'});o.silent=true}
- if(!o.msg&&(mode==='game'&&ENG_KINDS.has(o.kind)||mode==='review'&&REV_KINDS.has(o.kind))){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …'});o.msg=m;
+ if(!o.msg&&(mode==='game'&&ENG_KINDS.has(o.kind)||mode==='review'&&REV_KINDS.has(o.kind))){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …',ref:o.at,k:o.kind});o.msg=m;
   let h='';try{h=await engineHint(o.kind)}catch{}if(my0!==gen)return;
   if(o.kind==='whole'&&!h){m.pending=false;m.status='';m.text='Die Analyse dieser Partie ist noch nicht fertig. Versuch es gleich noch einmal.';upd(m);return}
-  m.eng=h||'';m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
+  m.eng=h||'';if(o.kind==='whole'&&h&&mode==='review'){m.acts=wholeActs();m.keep=true}m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
   if(!sample){m.pending=false;m.status='';if(!h)m.text=fallback(o.kind);upd(m);saveGame();return}
   upd(m);saveGame()}
  if(asking){queue.push([q,o]);return}
  if(!sample){if(!o.msg)coachSay(o.kind==='threat'?await threatText():fallback(o.kind));saveGame();return}
- const m=o.msg||push({who:'coach',text:'',pending:true});m.pending=true;let got=false;upd(m);
+ const m=o.msg||push({who:'coach',text:'',pending:true,ref:o.at,k:o.kind});m.pending=true;let got=false;upd(m);
  asking=new AbortController();const my=asking;syncSend();
  const t0=performance.now();m.timing='';let stBase='Engine rechnet …';
  const showSt=()=>{if(got||!m.pending)return;const sec=Math.floor((performance.now()-t0)/1000);m.status=stBase+(sec>=3?` ${sec} s`:'');
@@ -683,10 +689,18 @@ const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut 
  ['plan','Pläne?','Welche grundsätzlichen Möglichkeiten und Pläne habe ich in dieser Stellung?'],
  ['trade','Tauschen?','Sollte ich hier Figuren tauschen? Wann und wie wäre ein Tausch gut oder schlecht für mich?']];
 const TCHIPS=[['hint','Tipp','Gib mir einen Tipp für diese Aufgabe, ohne den Lösungszug zu verraten.'],['why','Was war schlecht?','Was war an dem Zug, den ich in der Partie hier gespielt habe, schlecht? Verrate die Lösung noch nicht.'],['solve','Lösung zeigen',''],['end','Training beenden','']];
-function renderChips(){const box=$('chips');if(box.dataset.mode===mode)return;box.dataset.mode=mode;box.textContent='';for(const[k,l,q]of(mode==='train'?TCHIPS:mode==='review'?RCHIPS:CHIPS)){const b=document.createElement('button');b.textContent=l;b.onclick=()=>chip(k,l,q);box.appendChild(b)}}
+function renderChips(){const box=$('chips');if(box.dataset.mode===mode)return;box.dataset.mode=mode;box.textContent='';for(const[k,l,q]of(mode==='train'?TCHIPS:mode==='review'?RCHIPS:CHIPS)){const b=document.createElement('button');b.textContent=l;if(k==='ask'){b.id='bAsk';b.setAttribute('aria-label','Eigene Frage an den Coach');b.title='Eigene Frage'}b.onclick=()=>chip(k,l,q);box.appendChild(b)}}
 function chip(k,l,q){if(mode==='review')return reviewChip(k,l,q);if(mode==='train'){if(k==='solve')return showSolution();if(k==='end')return endTraining();return ask(q,{label:l,kind:k})}
  if(k==='best'&&g.turn()===S.color&&!S.over){const a=anaNow(g.fen());if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}ask(q,{label:l,kind:k})}
-$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking)asking.abort();return}$('q').value='';syncSend();ask(q,{kind:'free'})});
+$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking){asking.abort();toggleAsk(false)}return}$('q').value='';syncSend();toggleAsk(false);ask(q,{kind:'free'})});
+/* Analyse: Das Eingabefeld erscheint erst nach ✎ und verschwindet nach dem Senden wieder, damit die Antwort Platz hat. */
+let askOpen=false;
+function syncAsk(){const on=mode==='review'&&askOpen;document.querySelector('.app').classList.toggle('askopen',on);const b=$('bAsk');if(b)b.classList.toggle('on',on)}
+function toggleAsk(on=!askOpen){if(mode!=='review')return;askOpen=on;syncAsk();if(on)$('q').focus();else $('q').blur()}
+/* Analyse auf dem Handy: Brett groß oder klein, damit der Chat mehr Zeilen bekommt */
+const SIZE_ICON={small:'<path d="M4 14h6v6M20 10h-6V4M10 14l-6 6M14 10l6-6"/>',big:'<path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6"/>'};
+function syncSize(){document.querySelector('.app').classList.toggle('small',!!set.small);const b=$('bSize'),l=set.small?'Brett vergrößern':'Brett verkleinern';b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIZE_ICON[set.small?'big':'small']}</svg>`;b.setAttribute('aria-label',l);b.title=l}
+$('bSize').onclick=()=>{set.small=!set.small;saveSet();syncSize()};
 $('q').addEventListener('input',syncSend);
 
 /* ---------- Fehler-Training (Aufgaben aus eigenen Fehlern, Leitner-Wiederholung) ---------- */
@@ -697,7 +711,8 @@ function startTraining(pick){if(typeof pick!=='function')pick=()=>true;$('sheet'
 function loadPuzzle(){const p=T.list[T.i];g=new Chess(p.fen);flipped=p.color==='b';lastMv=null;sel=null;legal=[];arrows=[];promo=null;T.tries=0;T.solved=false;thinking=false;
  push({who:'coach',text:`**Aufgabe ${T.i+1} von ${T.list.length}** · Du spielst ${colorName(p.color)}. In deiner Partie kam hier **${p.played}**. Finde den stärksten Zug.`});render();ana(p.fen).catch(()=>{})}
 function tsay(text,done){if(done)for(const x of S.chat)if(x.acts)x.used=true;push({who:'coach',text,acts:done?(T.i+1<T.list.length?[['next','Nächste Aufgabe','pri'],['end','Training beenden','']]:[['end','Training abschließen','pri']]):null})}
-function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
+function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();
+  else if(String(k).startsWith('th:')){if(asking){flash('Einen Moment, der Coach schreibt noch …');return}startTraining(practice('th',k.slice(3)))}return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
 function settle(p,ok){T.solved=true;T.done++;if(ok&&T.tries===0){T.ok++;p.box++}else p.box=ok?Math.max(1,p.box):0;
  if(p.box>=5){P.puzzles=P.puzzles.filter(x=>x!==p);P.learned=(P.learned||0)+1}else p.due=Date.now()+Math.max(1,BOXDAYS[p.box])*864e5-36e5;saveProf()}
 async function trainMove(from,to,pr){const p=T.list[T.i];if(T.solved)return;const m=g.move({from,to,promotion:pr});if(!m)return;lastMv=m;sel=null;legal=[];thinking=true;render();const my=gen;
@@ -769,7 +784,44 @@ function finishAna(){R.fin=true;const{a,km,nP}=settleAna(R);renderReviewInfo();
   (nP?`\n${nP} Übungsaufgabe${nP>1?'n':''} aus dieser Partie ${nP>1?'liegen':'liegt'} im Fehler-Training (Zielscheibe oben).`:'')+
   (km.length?`\n**Schlüsselmomente** – antippen springt hin:`:'\nKeine groben Fehler von dir in dieser Partie.'),acts:[...km.slice(0,3).map(r=>['go:'+(r.k+1),`${r.no} ${r.san}${MARK[r.cls]}`,'']),['whole','Ganze Partie auswerten','pri']]})}
 function arrowFor(i){const r=i>0?recR(i-1):null;return r&&r.ok&&FIX.has(r.cls)&&r.bestUci?[{uci:r.bestUci,color:'#1f9d5c'}]:[]}
-function goTo(i){if(mode!=='review')return;i=Math.max(0,Math.min(R.n,i));R.cur=i;g=new Chess(R.fens[i]);lastMv=i?R.mv[i-1]:null;sel=null;legal=[];promo=null;arrows=arrowFor(i);render();runAna()}
+function goTo(i){if(mode!=='review')return;i=Math.max(0,Math.min(R.n,i));R.cur=i;R.vlab=null;g=new Chess(R.fens[i]);lastMv=i?R.mv[i-1]:null;sel=null;legal=[];promo=null;arrows=arrowFor(i);render();runAna()}
+/* Züge im Coach-Text antippbar (nur Analyse). Ein Zug wird nur verlinkt, wenn er im Partieverlauf oder in einer Folge vorkommt,
+   die die Engine selbst berechnet hat (dieselben Folgen bekommt die KI). Sonst bleibt er normaler Text: lieber kein Pfeil als ein falscher.
+   Bezugsstellung: die der Frage; ein Partiezug mit Nummer („4. Sxe5“) setzt sie für die folgenden Züge neu.
+   Passt ein Zug mit Nummer zu keinem Partiezug, bleibt er Text (sonst fand sich z. B. für „15… 0-0-O“ eine kurze Rochade in einer Folge).
+   Rochade in jeder Schreibweise (0-0-0, O-O-O, gemischt); ein Zug direkt vor einem Bindestrich wird nie nur zum Teil erkannt.
+   Bloße Bauernzüge („d3“) nur mit Nummer, in einer Zugfolge oder fett in einer Engine-Antwort, weil Felder im Text genauso aussehen. */
+const MV_RE=/(?:(\d{1,3}) ?(\.\.\.|…|\.) ?)?([KDTLS][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[DTLS])?|[0O]-[0O](?:-[0O])?)([+#])?([!?]{1,2})?(?![\wäöüÄÖÜß-])/g;
+const mvKey=t=>{t=t.replace(/[+#!?]/g,'').replace(/O/g,'0');if(t==='0-0'||t==='0-0-0')return t;const m=/^([KDTLS]?)([a-h]?[1-8]?)x?([a-h][1-8])(=[DTLS])?$/.exec(t);return m?(m[1]||'P'+m[2].replace(/\d/g,''))+m[3]+(m[4]||''):t};
+function mvLines(p){if(p<0||p>R.n)return[];const L=[{p,g:1,san:R.mv.slice(p,p+6).map(x=>de(x.san))}],a=evAt(p);if(a)for(const c of a.cands)L.push({p,san:c.line,uci:c.pv});return L}
+function mvHit(st,L,j){st.last={key:mvKey(L.san[j]),ply:L.p+j};return L.g?{go:L.p+j+1}:{at:L.p,uci:L.uci.slice(0,j+1)}}
+function mvFind(st,key,no){
+ if(no){for(let k=0;k<R.n;k++)if(noOf(R.fens[k])===no&&mvKey(de(R.mv[k].san))===key){st.ctx=k+1;st.why=true;return mvHit(st,mvLines(k)[0],0)}return null}
+ if(st.ctx==null)return null;const Ls=(st.why?[st.ctx-1,st.ctx]:[st.ctx,st.ctx-1]).flatMap(mvLines);
+ // Zugfolge: zuerst eine Folge (Partie oder Engine), in der der vorige Zug an derselben Stelle steht und dieser direkt danach
+ if(st.last)for(const L of Ls){const j=st.last.ply+1-L.p;if(j>=1&&L.san[j]&&mvKey(L.san[j-1])===st.last.key&&mvKey(L.san[j])===key)return mvHit(st,L,j)}
+ for(let j=0;j<10;j++)for(const L of Ls)if(L.san[j]&&mvKey(L.san[j])===key)return mvHit(st,L,j);
+ return null}
+function mdMv(t,st,trust){t=String(t??'');if(!R)return md(t);
+ const ms=[...t.matchAll(MV_RE)].filter(m=>!m.index||!/[\wäöüÄÖÜß]/.test(t[m.index-1])),bold=[...t.matchAll(/\*\*(.+?)\*\*/g)].map(b=>[b.index,b.index+b[0].length]);
+ let out='',pos=0;
+ ms.forEach((m,i)=>{const s0=m.index,s1=s0+m[0].length,no=m[1]?m[1]+(m[2]==='.'?'.':'…'):'';
+  if(/^[a-h][1-8]$/.test(m[3])&&!no&&!m[4]){const near=(a,b)=>/^\s+$/.test(t.slice(a,b));
+   if(!(i&&near(ms[i-1].index+ms[i-1][0].length,s0)||ms[i+1]&&near(s1,ms[i+1].index)||trust&&bold.some(([a,b])=>a<=s0&&s1<=b))){st.last=null;return}}
+  const h=mvFind(st,mvKey(m[3]),no);if(!h){st.last=null;return}
+  out+=esc(t.slice(pos,s0))+`<span class="mv" role="button" tabindex="0" ${h.go!=null?`data-go="${h.go}"`:`data-at="${h.at}" data-uci="${h.uci.join(',')}"`}>${esc(m[0])}</span>`;pos=s1});
+ return(out+esc(t.slice(pos))).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>')}
+/* Antippen: Partiezug → hinspringen. Zug aus einer Engine-Folge → Bezugsstellung, die Folge bis kurz davor nachspielen und nur
+   diesen einen Zug als Pfeil zeigen (mehrere Pfeile auf der Ausgangsstellung zeigten Züge von Feldern, auf denen noch nichts steht).
+   Die Kopfzeile sagt „nicht gespielt“; ◀ ▶, Wischen oder die Zugleiste führen zurück in die Partie. */
+function mvTap(el){if(mode!=='review')return;if(el.dataset.go){goTo(+el.dataset.go);return}
+ const u=el.dataset.uci.split(','),j=u.length-1;goTo(+el.dataset.at);const t=new Chess(R.fens[R.cur]),sans=[];let m=null;
+ for(const x of u.slice(0,j)){m=t.move({from:x.slice(0,2),to:x.slice(2,4),promotion:x[4]});if(!m){goTo(+el.dataset.at);return}sans.push(de(m.san))}
+ const c=new Chess(t.fen()).move({from:u[j].slice(0,2),to:u[j].slice(2,4),promotion:u[j][4]});if(!c){goTo(+el.dataset.at);return}
+ if(j){g=t;lastMv=m;R.vlab=`<b>Variante</b> · ${esc(sans.join(' '))} <b>${esc(de(c.san))}</b> · nicht gespielt`}
+ arrows=[{uci:u[j],color:'#1f9d5c'}];renderBoard();renderReviewInfo()}
+$('msgs').addEventListener('click',e=>{const el=e.target.closest('.mv');if(el)mvTap(el)});
+$('msgs').addEventListener('keydown',e=>{const el=e.target.closest('.mv');if(el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();mvTap(el)}});
 function nextMistake(){for(let d=0;d<R.n;d++){const k=(R.cur+d)%R.n;const r=recR(k);if(r&&r.mine&&r.ok&&FLAG.has(r.cls)){goTo(k+1);return}}
  flash(R.fin?'Keine Fehler von dir in dieser Partie.':'Noch keine Fehler gefunden, die Analyse läuft.')}
 function pgnR(i,max){const st=Math.max(0,i-max);return R.mv.slice(st,i).map((m,j)=>{const k=st+j,r=R.rc[k];return(m.color==='w'||j===0?noOf(R.fens[k])+' ':'')+de(m.san)+(r&&r.ok?MARK[r.cls]:'')}).join(' ')}
@@ -777,7 +829,7 @@ function pgnR(i,max){const st=Math.max(0,i-max);return R.mv.slice(st,i).map((m,j
 function renderReviewInfo(){if(mode!=='review')return;renderGraph();const i=R.cur,n=R.n;let st;
  if(!i)st='<b>Startstellung</b> · ▶ oder wischen';
  else{const r=recR(i-1),lab=posLabel(i);st=!r||!r.ok?`<b>${esc(lab)}</b> · wird geprüft …`:`<b>${esc(lab+MARK[r.cls])}</b> · ${CN[r.cls]}${FIX.has(r.cls)&&r.best?' · besser '+esc(r.best):''}`}
- if(!R.fin)st+=` · Analyse ${Math.floor(R.rec.ev.filter(Boolean).length/(n+1)*100)} %`;else if(i===n&&R.rec.term)st+=' · '+esc(R.rec.term);
+ if(R.vlab)st=R.vlab;else if(!R.fin)st+=` · Analyse ${Math.floor(R.rec.ev.filter(Boolean).length/(n+1)*100)} %`;else if(i===n&&R.rec.term)st+=' · '+esc(R.rec.term);
  $('state').innerHTML=st;$('bUndo').disabled=!i;$('bNext').disabled=i>=n;
  const s2=$('strip');s2.textContent='';let cur=null;
  R.mv.forEach((m,k)=>{if(m.color==='w'||!k){const e=document.createElement('span');e.className='n';e.textContent=noOf(R.fens[k]);s2.appendChild(e)}
@@ -803,8 +855,8 @@ $('board').addEventListener('touchend',e=>{if(!swipe||mode!=='review')return;con
 $('bNext').onclick=()=>{if(mode==='review')goTo(R.cur+1)};
 /* Knöpfe und Engine-Antworten in der Analyse */
 const RCHIPS=[['why','Warum?','Warum war der angezeigte Zug gut oder schlecht? Was wäre besser gewesen, und welche Idee steckt dahinter?'],
- ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['whole','Fazit',''],['end','Beenden','']];
-function reviewChip(k,l,q){if(k==='end')return closeReview();if(k==='next')return nextMistake();if(k==='whole')return askWhole();
+ ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['whole','Fazit',''],['ask','✎\uFE0E',''],['end','Beenden','']];
+function reviewChip(k,l,q){if(R.vlab&&k!=='end')goTo(R.cur);if(k==='ask')return toggleAsk();if(k==='end')return closeReview();if(k==='next')return nextMistake();if(k==='whole')return askWhole();
  if(k==='why'&&!R.cur){flash('Wähle zuerst einen Zug: ▶, wischen oder in die Zugleiste tippen.');return}
  if(k==='best'){const a=evAt(R.cur);if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}
  ask(q,{label:l,kind:k})}
@@ -856,10 +908,30 @@ function wholeText(){const w=wholeR(),a=w.acc,t=w.turn,L=[];
  else L.push('**Größter Umschwung:** keiner, die Partie ist nicht durch einen einzelnen Zug gekippt.');
  const ll=leadLost(w);if(ll)L.push(ll);
  if(w.gifts)L.push(`**Fehler deines Gegners genutzt:** ${w.used} von ${w.gifts}`);
- const top=w.themes[0]&&w.themes[0][1]>1?w.themes[0]:null,worst=w.mine.find(r=>r.theme);  // „häufigster“ erst ab zwei gleichen Fehlern
- if(top)L.push(`**Dein häufigster Fehler:** ${THEMES[top[0]][0]} (${top[1]}×). ${THEMES[top[0]][1]}`);
- else if(worst)L.push(`**Dein schwerster Fehler:** ${worst.no} ${worst.san} (${THEMES[worst.theme][0]}). ${THEMES[worst.theme][1]}`);
+ const ad=adviceR();
+ if(ad){const nm=THEMES[ad.theme][0];L.push((ad.top?`**Dein häufigster Fehler:** ${nm} (${ad.top[1]}×).`:`**Dein schwerster Fehler:** ${ad.r.no} ${ad.r.san} (${nm}).`)+(ad.ex?' Zum Beispiel: '+ad.ex:'')+' '+THEMES[ad.theme][1]);
+  if(ad.streak>=STREAK)L.push(`**${nm} zum ${ad.streak}. Mal in Folge:** In deinen letzten ${ad.streak} ausgewerteten Partien war das jedes Mal dein häufigster Fehler. Der Merksatz allein reicht offenbar nicht. Üb genau solche Stellungen${ad.n?' mit dem Knopf unten.':', sobald im Fehler-Training Aufgaben dieser Art fällig sind.'}`)}
  return L.join('\n')}
+/* Rat im Fazit: Merksatz der Fehlerart und der konkrete Fall aus dieser Partie. War dieselbe Fehlerart in den letzten STREAK ausgewerteten
+   Partien (Statistik zlc_stat, nach Partiedatum) jedes Mal die häufigste, wird das gesagt und gezieltes Üben angeboten.
+   Der Fall stützt sich nur auf Engine-Angaben: dieselbe beste Antwort des Gegners, mit der themeOf die Fehlerart bestimmt. */
+const STREAK=3;
+const NOM={k:'dein König',q:'deine Dame',r:'dein Turm',b:'dein Läufer',n:'dein Springer',p:'dein Bauer'},AKK={k:'deinen König',q:'deine Dame',r:'deinen Turm',b:'deinen Läufer',n:'deinen Springer',p:'deinen Bauern'};
+function adviceR(X=R){const w=wholeR(X),top=w.themes[0]&&w.themes[0][1]>1?w.themes[0]:null,worst=top?null:w.mine.find(r=>r.theme);  // „häufigster“ erst ab zwei gleichen Fehlern
+ const theme=top?top[0]:worst?worst.theme:null;if(!theme||!THEMES[theme])return null;
+ const r=top?w.mine.find(x=>x.theme===theme&&FLAG.has(x.cls))||w.mine.find(x=>x.theme===theme):worst,streak=streakOf(theme,X);
+ return{theme,top,r,ex:r?caseText(r,X):'',streak,n:streak>=STREAK?due().filter(practice('th',theme)).length:0}}
+function streakOf(theme,X=R){const L=ST.games.filter(x=>!x.skip).sort((a,b)=>a.d-b.d),i=L.findIndex(x=>x.id===X.rec.id);let n=0;
+ for(let j=i;j>=0;j--){const th=L[j].th||{},mx=Math.max(0,...Object.values(th));if(mx&&th[theme]===mx)n++;else break}return n}
+function caseText(r,X=R){const mv=`${r.no} ${r.san}`,zug='Zug '+parseInt(r.no),aA=evAt(r.k+1,X),r0=aA&&aA.cands[0];
+ const rm=r0?new Chess(aA.fen).move({from:r0.move.slice(0,2),to:r0.move.slice(2,4),promotion:r0.move[4]}):null,rl=(r.replyLine||'').split(' ').filter(Boolean).slice(0,4),rs=rm?de(rm.san):'',fol=rl.length>1?` (Folge: ${rl.join(' ')})`:'';  // die Folge zeigt, was wirklich verloren geht (nach Dxg2 z. B. der Turm h1)
+ if(r.theme==='drohung_uebersehen'&&rm&&rm.captured)return`Vor ${mv} war ${NOM[rm.captured]} auf ${rm.to} schon angegriffen, danach schlägt dein Gegner mit ${rs}${fol}.`;
+ if(r.theme==='figur_eingestellt'&&rm&&rm.captured)return rm.to===X.mv[r.k].to?`Mit ${mv} hast du ${AKK[rm.captured]} auf ein Feld gestellt, auf dem dein Gegner mit ${rs} schlägt${fol}.`:`Nach ${mv} schlägt dein Gegner ${AKK[rm.captured]} auf ${rm.to} mit ${rs}${fol}.`;
+ if(r.theme==='matt_verpasst'&&r.mate&&r.best)return`In ${zug} hattest du Matt in ${r.mate} mit ${r.best}, gespielt hast du ${r.san}.`;
+ if(r.theme==='matt_zugelassen'&&r.replyLine)return r.replyLine.includes(' ')?`Nach ${mv} konnte dein Gegner mattsetzen (Folge: ${r.replyLine}).`:`Nach ${mv} konnte dein Gegner mit ${r.replyLine} mattsetzen.`;
+ if(r.theme==='taktik_verpasst'&&r.best)return`In ${zug} gab es ${r.best}${(r.bestLine||'').includes(' ')?` (Folge: ${r.bestLine})`:''}, gespielt hast du ${r.san}.`;
+ return r.best?`Bei ${mv} war ${r.best} besser.`:''}
+function wholeActs(){const ad=adviceR();return ad&&ad.streak>=STREAK&&ad.n?[['th:'+ad.theme,`${THEMES[ad.theme][0]} üben (${ad.n})`,'pri']]:null}
 function wholeFacts(){const w=wholeR(),L=[],mc=R.color;
  const one=r=>`- ${r.no} ${r.san} (${CN[r.cls]}${r.theme?', '+THEMES[r.theme][0]:''}; ${PHASES[phasesR()[r.k]]}). Davor: ${words(r.before,mc)}, danach: ${words(r.after,mc)}. Besser war ${r.best}: ${r.bestSay}. Stärkste Antwort auf ${r.san}: ${r.replySay||'keine'}`;
  L.push(`Ergebnis für den Schüler: ${w.res}${R.rec.term?' ('+R.rec.term+')':''}. Der Schüler spielte ${colorName(mc)}. Beste Züge: ${w.acc.c.best} von ${w.nMe}.`);
@@ -869,21 +941,23 @@ function wholeFacts(){const w=wholeR(),L=[],mc=R.color;
  if(w.gifts)L.push(`Grobe Fehler des Gegners: ${w.gifts}, davon hat der Schüler im nächsten Zug ${w.used} richtig beantwortet.`);
  L.push('Wichtigste Fehler des Schülers, schwerster zuerst:',...(w.mine.length?w.mine.slice(0,4).map(one):['- keine groben Fehler']));
  if(w.opp.length)L.push('Wichtigste Fehler des Gegners:',...w.opp.slice(0,2).map(one));
- if(w.themes.length)L.push('Fehlerarten des Schülers: '+w.themes.map(([t,c])=>`${THEMES[t][0]} ${c}× (Gewohnheit dagegen: ${THEMES[t][1]})`).join('; '));
+ if(w.themes.length)L.push('Fehlerarten des Schülers: '+w.themes.map(([t,c])=>`${THEMES[t][0]} ${c}×`).join('; '));
+ const ad=adviceR();if(ad){L.push(`Fehlerart für den Rat: ${THEMES[ad.theme][0]}. Merksatz dazu (steht schon in der Engine-Antwort, nicht wörtlich wiederholen): ${THEMES[ad.theme][1]}`);
+  if(ad.ex)L.push(`Konkreter Fall aus dieser Partie: ${ad.ex}`);if(ad.streak>=STREAK)L.push(`Dieselbe Fehlerart war in den letzten ${ad.streak} ausgewerteten Partien des Schülers jedes Mal die häufigste.`)}
  return L.join('\n')}
-const wholeContext=()=>`AUSWERTUNG einer ganzen, bereits gespielten Partie gegen einen menschlichen Gegner. Es geht um den gesamten Verlauf, nicht um eine einzelne Stellung.\n${wholeFacts()}`;
+const wholeContext=()=>`AUSWERTUNG einer ganzen, bereits gespielten Partie gegen einen menschlichen Gegner. Es geht um den gesamten Verlauf, nicht um eine einzelne Stellung.\n${wholeFacts()}`+(wholeActs()?'\nUnter deiner Antwort steht ein Knopf, mit dem der Schüler genau diese Fehlerart im Fehler-Training übt. Sag im letzten Absatz offen, dass der Merksatz allein bisher nicht gereicht hat, und verweise auf diesen Knopf.':'');
 const askWhole=()=>ask(`Werte die ganze Partie aus. Für diese Antwort gilt statt der 2–4 Sätze: vier kurze Absätze, jeder beginnt mit einer fetten Überschrift, zusammen höchstens 160 Wörter.
 **Verlauf:** Wie lief die Partie, und wo ist sie gekippt?
 **Das war gut:** Eine Stärke, die sich aus den Angaben oben belegen lässt.
 **Das hat dich gebremst:** Der wichtigste Fehler oder das Muster mehrerer Fehler, mit Zug und Grund.
-**Daran arbeitest du:** Genau eine Gewohnheit für die nächste Partie.
+**Daran arbeitest du:** Genau eine Gewohnheit für die nächste Partie, gezeigt am konkreten Fall aus dieser Partie (mit Zug): Was hätte der Schüler dort fragen oder prüfen müssen? Den Merksatz nicht wörtlich wiederholen.
 Lobe nichts, was die Angaben nicht hergeben.`,{label:'Wie war die Partie insgesamt?',kind:'whole'});
 /* Öffnen und Schließen */
 async function openReview(rec){$('imp').hidden=true;if(asking)asking.abort();
  if(mode==='train')endTraining(true);
  if(mode==='game'&&thinking){flash('Einen Moment, ich rechne noch …');await waitFor(()=>!thinking,8000)}
  if(mode==='review')closeReview();
- gen++;queue=[];if(asking)asking.abort();thinking=false;
+ gen++;queue=[];if(asking)asking.abort();thinking=false;askOpen=false;
  const k=imp.games.indexOf(rec);if(k>=0)imp.games.splice(k,1);rec.d=Date.now();imp.games.push(rec);while(imp.games.length>IMP_MAX&&dropOldest(rec));
  R=buildR(rec);mode='review';flipped=R.color==='b';saveImp(true);
  const opp=R.color==='w'?rec.b:rec.w;
