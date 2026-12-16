@@ -49,7 +49,7 @@ async function setup(browser, { key = false, cc = '', chesscom } = {}) {
     sessionStorage.setItem('init', '1');
     localStorage.clear();
     localStorage.setItem('zlc_game', JSON.stringify({ color: 'w', moves: LIVE, recs: {}, chat: [{ who: 'sys', text: 'Live-Partie', id: 1 }], paused: null, log: [], tries: {}, undos: 0, gid: 1 }));
-    if (cc) localStorage.setItem('zlc_set', JSON.stringify({ cc }));
+    localStorage.setItem('zlc_set', JSON.stringify({ cc, batch: false })); // automatische Analyse: eigener Test in stat.test.mjs
     if (key) {
       localStorage.setItem('zuglotse_ai_v1', JSON.stringify({ provider: 'gemini', apiKey: 'test', model: '' }));
       localStorage.setItem('zlc_ai', JSON.stringify({ provider: 'gemini', v: 3, per: { gemini: { model: 'gemini-flash-lite-latest', choices: ['gemini-flash-lite-latest'] } } }));
@@ -165,9 +165,9 @@ try {
     await chip(page, 'Beenden');
 
     ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_prof')).puzzles.length) === pz.length, 'erneutes Öffnen legt keine doppelten Aufgaben an');
-    await page.click('#bSet');
-    ok(/Importierte Partien: 1 · 0 S, 0 R, 1 N/.test(await page.locator('#progImp').textContent()), `Fortschritt: „${await page.locator('#progImp').textContent()}“`);
-    await page.click('#bClose');
+    await page.click('#bStat');
+    ok(/0–0–1/.test(await page.locator('#statBody .kpis').textContent()), 'Statistik zählt die einzeln geöffnete Partie');
+    await page.click('#bStatClose');
     await page.click('#bTrain');
     ok(/importierten Partie/.test(await page.locator('#strip').textContent()), 'Training startet mit der importierten Aufgabe');
     await chip(page, 'Training beenden');
