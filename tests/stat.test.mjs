@@ -24,7 +24,6 @@ const browser = await chromium.launch();
 const open = async (store, w = 390, h = 844) => {
   const page = await browser.newPage({ viewport: { width: w, height: h } });
   page.on('pageerror', e => ok(false, 'Skriptfehler: ' + e.message));
-  await page.route('https://fonts.googleapis.com/**', r => r.abort());
   await page.route('https://api.chess.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(r.request().url().endsWith('/archives') ? { archives: ['https://api.chess.com/pub/player/meinname/games/2026/12'] } : { games }) }));
   await page.addInitScript(s => { if (sessionStorage.getItem('init')) return; sessionStorage.setItem('init', '1'); localStorage.clear(); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, JSON.stringify(v)) }, store);
   await page.goto(URL);

@@ -14,7 +14,6 @@ const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) f
 
 async function setup(browser, { key, gemini }) {
   const page = await browser.newPage();
-  await page.route('https://fonts.googleapis.com/**', r => r.abort());
   const prompts = [], urls = [];
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
     prompts.push(r.request().postData() || ''); urls.push(r.request().url());
@@ -41,6 +40,15 @@ const lastCoach = page => page.locator('.msg.coach').last();
 
 const browser = await chromium.launch();
 try {
+  /* 0. Datenschutz: Beim Öffnen geht keine Anfrage an fremde Server, die Schrift kommt aus dem Repo */
+  {
+    const page = await browser.newPage(), fremd = [];
+    page.on('request', r => { if (/^(https?|wss?):/.test(r.url()) && !r.url().startsWith('http://localhost:8765/')) fremd.push(r.url()) });
+    await page.goto(URL); await page.waitForTimeout(4500); // die Automatik startet nach 3 s
+    ok(!fremd.length, 'frische App: keine Anfrage an fremde Server ' + fremd.join(' '));
+    ok(await page.evaluate(() => [...document.fonts].some(f => f.family.replace(/["']/g, '') === 'Inter' && f.status === 'loaded')), 'Schrift Inter aus dem Repo geladen');
+    await page.close();
+  }
   /* 1. Ohne Schlüssel: alle Engine-Knöpfe antworten sofort */
   {
     const { page } = await setup(browser, { key: false, gemini: r => r.abort() });
