@@ -1,4 +1,14 @@
-# Handover: Zuglotse Coach (Stand 12.12.2026 abends, Ende 3. Sitzung: Partie-Analyse live und bestätigt, nächstes Thema Schritt 2)
+# Handover: Zuglotse Coach (Stand 16.12.2026, 4. Sitzung)
+
+## Aktueller Stand (16.12.) – gilt vor allem, was weiter unten steht
+- **Live:** main `2de9285` (PR #8 Sicherung vom 13.12., `backup.js?v=1`, `llm.js?v=11`). Sichern und Wiederherstellen hat Mathias auf dem iPhone erfolgreich getestet.
+- **Wartet auf Mathias' Merge:** Branch `claude/partie-auswertung` (Pull Request „Fazit zur ganzen Partie, Fehler aus Importen ins Training“). Enthält Schritt 2 und die Gesamtauswertung.
+  - Aufgaben aus Importen: `p.imp=1`, `gid` = Partie-ID, höchstens 3 je Partie, einmalig (`rec.pz`), eigene Grenze `PUZ_IMP_MAX=60`. Schon gespeicherte Analysen liefern ihre Aufgaben erst beim nächsten Öffnen.
+  - Fazit: `wholeR()` rechnet, `wholeText()` zeigt ohne KI, `wholeFacts()` geht an die KI und bei freien Fragen als Überblick mit. Phasen in `phasesR()`.
+  - Ungeprüft: Qualität der Fazit-Texte mit echter KI.
+- **In Abstimmung:** neuer Knopf „Statistik“ in der Kopfzeile. Mathias wählt aus drei Vorschlägen (Phasen, Taktik-Bilanz, Eröffnungen).
+- Zu beachten dafür: `zlc_imp` hält nur 20 Partien, Eröffnungsname und Bedenkzeiten werden beim Import noch nicht gespeichert, die Kopfzeile ist auf dem iPhone schon eng.
+- Chess.com ersetzt „Insights“ durch „Advanced Stats“ (Eröffnung, Taktik, Strategie, Endspiel).
 
 ## Worum es geht
 Schach-Trainings-App „Zuglotse Coach“: Man spielt gegen Stockfish (einstellbare Elo) und hat einen KI-Coach im Chat.
