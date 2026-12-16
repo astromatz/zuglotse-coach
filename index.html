@@ -4,7 +4,7 @@
 <title>Zuglotse Coach</title>
 <meta name="description" content="Schach gegen eine einstellbare Engine spielen, mit Coach-Chat, Fehler-Training und Fortschritt. Läuft im Browser, KI-Coach mit eigenem Gemini-, OpenAI- oder Claude-Schlüssel.">
 <link rel="stylesheet" href="pieces.css">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 /* VOICE: ruhiger, freundlicher Trainer am Brett – knapp, ermutigend
    IDEA: ein Trainingsbrett mit dem Coach daneben, wie im Vereinsheim
@@ -13,6 +13,8 @@
    LAYOUT: Handy/Hochformat: Brett oben, Chat darunter; Querformat ab 700px: Brett links, Chat rechts */
 :root{color-scheme:light dark;--bg:light-dark(#f1f4f0,#0f1512);--panel:light-dark(#fff,#18211c);--fg:light-dark(#17211b,#e6eee8);--mute:light-dark(#5d6b62,#93a39a);--line:light-dark(#d9e1da,#2a372f);--accent:light-dark(#1f7a4d,#46b57c);--accent-fg:light-dark(#fff,#06140c);--sq-l:#e9efe3;--sq-d:#6f9b7f;--sel:#f3d95a;--wp:#fbfaf3;--bp:#18211c;--font:'Inter',system-ui,-apple-system,sans-serif;--mono:ui-monospace,'SF Mono',Menlo,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Schrift liegt im Repo, damit beim Öffnen keine IP-Adresse an Google geht. Nicht wieder auf fonts.googleapis.com umstellen. */
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin.woff2) format('woff2')}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--font);overflow:hidden}
