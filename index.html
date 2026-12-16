@@ -127,7 +127,11 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .strip{position:relative}
 .app.review .strip .m{cursor:pointer}.strip .m.opp{opacity:.6}.strip .m.cur{outline:2px solid var(--accent);outline-offset:-1px;opacity:1}
 .app.review .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.app.review .chips button{padding:4px 10px}
-@media (max-width:440px){.app.review .chips{gap:4px;padding-inline:10px}.app.review .chips button{padding:4px 7px;font-size:13px}}
+@media (max-width:440px){.app.review .chips{gap:3px;padding-inline:8px}.app.review .chips button{padding:4px 6px;font-size:12.5px}}
+/* Analyse auf dem Handy: Eingabefeld erst nach ✎, Brett wahlweise klein (die Wahl steht in zlc_set) */
+.app.review .ask{display:none}.app.review.askopen .ask{display:flex}
+#bAsk{min-width:36px}#bSize{display:none}#bSize svg{width:20px;height:20px}
+@media (orientation:portrait) and (max-width:599px){.app.review #bSize{display:grid;place-items:center}.app.review.small .play{--bs:min(calc(100vw - 24px),260px)}.app.review.small .play>:not(.board){width:100%}}
 .msg .at{display:block;background:none;border:0;padding:0;min-height:0;margin:0 0 2px;font-size:12px;color:inherit;opacity:.85;text-decoration:underline}
 .glist{display:grid;gap:6px;margin-top:8px}
 .gi{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px}
@@ -180,7 +184,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
   <div class="evalbar" id="evalbar" title="Bewertung"><i id="evalFill"></i></div>
   <div class="graph" id="graph" role="img" aria-label="Verlauf der Bewertung, antippen springt zum Zug"></div>
   <div class="board" id="board" aria-label="Schachbrett"></div>
-  <div class="ctrl"><button id="bUndo" aria-label="Zug zurücknehmen">↶</button><button id="bNext" aria-label="Nächster Zug">▶</button><button id="bFlip" aria-label="Brett drehen">⇅</button><div class="strip" id="strip"></div></div>
+  <div class="ctrl"><button id="bUndo" aria-label="Zug zurücknehmen">↶</button><button id="bNext" aria-label="Nächster Zug">▶</button><button id="bFlip" aria-label="Brett drehen">⇅</button><button id="bSize" aria-label="Brett verkleinern"></button><div class="strip" id="strip"></div></div>
  </section>
  <section class="coach" aria-label="Coach-Chat">
   <div class="remind" id="remind" hidden><span id="remindTxt"></span><button class="pri" id="bRemind">Sichern</button><button id="bRemindLater">Später</button></div>
@@ -478,7 +482,7 @@ function newGame(){if(mode==='review')closeReview();if(mode==='train')endTrainin
 function resume(){if(S.over||S.paused!=null)return;if(g.turn()!==S.color)engineMove();else ana(g.fen()).then(()=>render()).catch(()=>{})}
 
 /* ---------- Brett ---------- */
-function render(){const app=document.querySelector('.app');app.classList.toggle('paused',mode==='game'&&S.paused!=null);app.classList.toggle('train',mode==='train');app.classList.toggle('review',mode==='review');$('bImp').classList.toggle('on',mode==='review');const bu=$('bUndo');bu.textContent=mode==='review'?'◀':'↶';bu.setAttribute('aria-label',mode==='review'?'Vorheriger Zug':'Zug zurücknehmen');renderBoard();renderInfo();renderChips();renderTrainBtn()}
+function render(){const app=document.querySelector('.app');app.classList.toggle('paused',mode==='game'&&S.paused!=null);app.classList.toggle('train',mode==='train');app.classList.toggle('review',mode==='review');$('bImp').classList.toggle('on',mode==='review');const bu=$('bUndo');bu.textContent=mode==='review'?'◀':'↶';bu.setAttribute('aria-label',mode==='review'?'Vorheriger Zug':'Zug zurücknehmen');renderBoard();renderInfo();renderChips();syncAsk();syncSize();renderTrainBtn()}
 function renderTrainBtn(){const n=due().length;const c=$('trainCnt');c.hidden=!n;c.textContent=n>9?'9+':n;$('bTrain').classList.toggle('on',mode==='train')}
 const mover=()=>mode==='train'?trainMove:playerMove;
 function renderBoard(){const el=$('board');el.textContent='';const B=grid(g.fen());const lm=new Set(lastMv?[lastMv.from,lastMv.to]:[]);const lg=new Map(legal.map(m=>[m.to,m]));
@@ -683,10 +687,18 @@ const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut 
  ['plan','Pläne?','Welche grundsätzlichen Möglichkeiten und Pläne habe ich in dieser Stellung?'],
  ['trade','Tauschen?','Sollte ich hier Figuren tauschen? Wann und wie wäre ein Tausch gut oder schlecht für mich?']];
 const TCHIPS=[['hint','Tipp','Gib mir einen Tipp für diese Aufgabe, ohne den Lösungszug zu verraten.'],['why','Was war schlecht?','Was war an dem Zug, den ich in der Partie hier gespielt habe, schlecht? Verrate die Lösung noch nicht.'],['solve','Lösung zeigen',''],['end','Training beenden','']];
-function renderChips(){const box=$('chips');if(box.dataset.mode===mode)return;box.dataset.mode=mode;box.textContent='';for(const[k,l,q]of(mode==='train'?TCHIPS:mode==='review'?RCHIPS:CHIPS)){const b=document.createElement('button');b.textContent=l;b.onclick=()=>chip(k,l,q);box.appendChild(b)}}
+function renderChips(){const box=$('chips');if(box.dataset.mode===mode)return;box.dataset.mode=mode;box.textContent='';for(const[k,l,q]of(mode==='train'?TCHIPS:mode==='review'?RCHIPS:CHIPS)){const b=document.createElement('button');b.textContent=l;if(k==='ask'){b.id='bAsk';b.setAttribute('aria-label','Eigene Frage an den Coach');b.title='Eigene Frage'}b.onclick=()=>chip(k,l,q);box.appendChild(b)}}
 function chip(k,l,q){if(mode==='review')return reviewChip(k,l,q);if(mode==='train'){if(k==='solve')return showSolution();if(k==='end')return endTraining();return ask(q,{label:l,kind:k})}
  if(k==='best'&&g.turn()===S.color&&!S.over){const a=anaNow(g.fen());if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}ask(q,{label:l,kind:k})}
-$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking)asking.abort();return}$('q').value='';syncSend();ask(q,{kind:'free'})});
+$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking){asking.abort();toggleAsk(false)}return}$('q').value='';syncSend();toggleAsk(false);ask(q,{kind:'free'})});
+/* Analyse: Das Eingabefeld erscheint erst nach ✎ und verschwindet nach dem Senden wieder, damit die Antwort Platz hat. */
+let askOpen=false;
+function syncAsk(){const on=mode==='review'&&askOpen;document.querySelector('.app').classList.toggle('askopen',on);const b=$('bAsk');if(b)b.classList.toggle('on',on)}
+function toggleAsk(on=!askOpen){if(mode!=='review')return;askOpen=on;syncAsk();if(on)$('q').focus();else $('q').blur()}
+/* Analyse auf dem Handy: Brett groß oder klein, damit der Chat mehr Zeilen bekommt */
+const SIZE_ICON={small:'<path d="M4 14h6v6M20 10h-6V4M10 14l-6 6M14 10l6-6"/>',big:'<path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6"/>'};
+function syncSize(){document.querySelector('.app').classList.toggle('small',!!set.small);const b=$('bSize'),l=set.small?'Brett vergrößern':'Brett verkleinern';b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIZE_ICON[set.small?'big':'small']}</svg>`;b.setAttribute('aria-label',l);b.title=l}
+$('bSize').onclick=()=>{set.small=!set.small;saveSet();syncSize()};
 $('q').addEventListener('input',syncSend);
 
 /* ---------- Fehler-Training (Aufgaben aus eigenen Fehlern, Leitner-Wiederholung) ---------- */
@@ -803,8 +815,8 @@ $('board').addEventListener('touchend',e=>{if(!swipe||mode!=='review')return;con
 $('bNext').onclick=()=>{if(mode==='review')goTo(R.cur+1)};
 /* Knöpfe und Engine-Antworten in der Analyse */
 const RCHIPS=[['why','Warum?','Warum war der angezeigte Zug gut oder schlecht? Was wäre besser gewesen, und welche Idee steckt dahinter?'],
- ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['whole','Fazit',''],['end','Beenden','']];
-function reviewChip(k,l,q){if(k==='end')return closeReview();if(k==='next')return nextMistake();if(k==='whole')return askWhole();
+ ['best','Bester Zug?','Was ist in der angezeigten Stellung der beste Zug, und warum?'],['next','Fehler ›',''],['whole','Fazit',''],['ask','✎\uFE0E',''],['end','Beenden','']];
+function reviewChip(k,l,q){if(k==='ask')return toggleAsk();if(k==='end')return closeReview();if(k==='next')return nextMistake();if(k==='whole')return askWhole();
  if(k==='why'&&!R.cur){flash('Wähle zuerst einen Zug: ▶, wischen oder in die Zugleiste tippen.');return}
  if(k==='best'){const a=evAt(R.cur);if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}
  ask(q,{label:l,kind:k})}
@@ -883,7 +895,7 @@ async function openReview(rec){$('imp').hidden=true;if(asking)asking.abort();
  if(mode==='train')endTraining(true);
  if(mode==='game'&&thinking){flash('Einen Moment, ich rechne noch …');await waitFor(()=>!thinking,8000)}
  if(mode==='review')closeReview();
- gen++;queue=[];if(asking)asking.abort();thinking=false;
+ gen++;queue=[];if(asking)asking.abort();thinking=false;askOpen=false;
  const k=imp.games.indexOf(rec);if(k>=0)imp.games.splice(k,1);rec.d=Date.now();imp.games.push(rec);while(imp.games.length>IMP_MAX&&dropOldest(rec));
  R=buildR(rec);mode='review';flipped=R.color==='b';saveImp(true);
  const opp=R.color==='w'?rec.b:rec.w;
