@@ -37,7 +37,6 @@ const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) f
 
 async function setup(browser, { key = false, cc = '', chesscom } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  await page.route('https://fonts.googleapis.com/**', r => r.abort());
   const prompts = [], ccCalls = [];
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
     prompts.push(r.request().postData() || '');

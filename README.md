@@ -86,7 +86,7 @@ Balken oben rechts. Zwei Reiter: „Meine Partien“ (Chess.com und PGN) und „
 
 Partien, Fortschritt und Übungsaufgaben bleiben auf dem Gerät. Bei einer Frage an den Coach gehen Stellung, Zugliste und die Frage an den gewählten KI-Anbieter. Beim Import und beim automatischen Laden geht nur der Benutzername an Chess.com. An den KI-Anbieter gehen auch bei der Partie-Analyse keine Benutzernamen und keine PGN-Kopfzeilen.
 
-Die Schriftart Inter wird beim Öffnen von Google Fonts geladen. Dabei erfährt Google die IP-Adresse des Geräts, auch ohne KI-Schlüssel.
+Ohne KI-Schlüssel und ohne Benutzernamen für Chess.com verbindet sich die App nur mit GitHub, wo sie gehostet ist. Auch die Schrift liegt im Repo und wird nicht bei Google geladen.
 
 ## Technik
 
@@ -100,6 +100,7 @@ stats.js             Statistik: Eröffnungen erkennen, Partien zusammenfassen
 chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift
+fonts/               Schrift Inter (OFL 1.1)
 tests/               Browsertests
 ```
 
@@ -143,4 +144,4 @@ Settings → Pages → Build and deployment → Source: **Deploy from a branch**
 
 ## Lizenz
 
-GPLv3 (siehe `LICENSE`), weil Stockfish unter der GPLv3 steht. chess.js © Jeff Hlywa, BSD-2-Clause.
+GPLv3 (siehe `LICENSE`), weil Stockfish unter der GPLv3 steht. chess.js © Jeff Hlywa, BSD-2-Clause. Schrift Inter © The Inter Project Authors, SIL Open Font License 1.1 (siehe `fonts/LICENSE-Inter.txt`).

@@ -39,7 +39,6 @@ const back = dev([], {}); B.apply(back, old); ok(B.last(back) === T - D, 'nach d
 const { chromium } = require('playwright');
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true, hasTouch: true });
-await ctx.route('https://fonts.googleapis.com/**', r => r.abort());
 const page = await ctx.newPage();
 page.on('pageerror', e => ok(false, 'Seitenfehler: ' + e.message));
 await page.goto('http://localhost:8765/index.html');
