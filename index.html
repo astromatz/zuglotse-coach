@@ -609,7 +609,7 @@ async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silen
  if(!o.msg&&(mode==='game'&&ENG_KINDS.has(o.kind)||mode==='review'&&REV_KINDS.has(o.kind))){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …',ref:o.at,k:o.kind});o.msg=m;
   let h='';try{h=await engineHint(o.kind)}catch{}if(my0!==gen)return;
   if(o.kind==='whole'&&!h){m.pending=false;m.status='';m.text='Die Analyse dieser Partie ist noch nicht fertig. Versuch es gleich noch einmal.';upd(m);return}
-  m.eng=h||'';m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
+  m.eng=h||'';if(o.kind==='whole'&&h&&mode==='review'){m.acts=wholeActs();m.keep=true}m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
   if(!sample){m.pending=false;m.status='';if(!h)m.text=fallback(o.kind);upd(m);saveGame();return}
   upd(m);saveGame()}
  if(asking){queue.push([q,o]);return}
@@ -711,7 +711,8 @@ function startTraining(pick){if(typeof pick!=='function')pick=()=>true;$('sheet'
 function loadPuzzle(){const p=T.list[T.i];g=new Chess(p.fen);flipped=p.color==='b';lastMv=null;sel=null;legal=[];arrows=[];promo=null;T.tries=0;T.solved=false;thinking=false;
  push({who:'coach',text:`**Aufgabe ${T.i+1} von ${T.list.length}** · Du spielst ${colorName(p.color)}. In deiner Partie kam hier **${p.played}**. Finde den stärksten Zug.`});render();ana(p.fen).catch(()=>{})}
 function tsay(text,done){if(done)for(const x of S.chat)if(x.acts)x.used=true;push({who:'coach',text,acts:done?(T.i+1<T.list.length?[['next','Nächste Aufgabe','pri'],['end','Training beenden','']]:[['end','Training abschließen','pri']]):null})}
-function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
+function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();
+  else if(String(k).startsWith('th:')){if(asking){flash('Einen Moment, der Coach schreibt noch …');return}startTraining(practice('th',k.slice(3)))}return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
 function settle(p,ok){T.solved=true;T.done++;if(ok&&T.tries===0){T.ok++;p.box++}else p.box=ok?Math.max(1,p.box):0;
  if(p.box>=5){P.puzzles=P.puzzles.filter(x=>x!==p);P.learned=(P.learned||0)+1}else p.due=Date.now()+Math.max(1,BOXDAYS[p.box])*864e5-36e5;saveProf()}
 async function trainMove(from,to,pr){const p=T.list[T.i];if(T.solved)return;const m=g.move({from,to,promotion:pr});if(!m)return;lastMv=m;sel=null;legal=[];thinking=true;render();const my=gen;
@@ -907,10 +908,30 @@ function wholeText(){const w=wholeR(),a=w.acc,t=w.turn,L=[];
  else L.push('**Größter Umschwung:** keiner, die Partie ist nicht durch einen einzelnen Zug gekippt.');
  const ll=leadLost(w);if(ll)L.push(ll);
  if(w.gifts)L.push(`**Fehler deines Gegners genutzt:** ${w.used} von ${w.gifts}`);
- const top=w.themes[0]&&w.themes[0][1]>1?w.themes[0]:null,worst=w.mine.find(r=>r.theme);  // „häufigster“ erst ab zwei gleichen Fehlern
- if(top)L.push(`**Dein häufigster Fehler:** ${THEMES[top[0]][0]} (${top[1]}×). ${THEMES[top[0]][1]}`);
- else if(worst)L.push(`**Dein schwerster Fehler:** ${worst.no} ${worst.san} (${THEMES[worst.theme][0]}). ${THEMES[worst.theme][1]}`);
+ const ad=adviceR();
+ if(ad){const nm=THEMES[ad.theme][0];L.push((ad.top?`**Dein häufigster Fehler:** ${nm} (${ad.top[1]}×).`:`**Dein schwerster Fehler:** ${ad.r.no} ${ad.r.san} (${nm}).`)+(ad.ex?' Zum Beispiel: '+ad.ex:'')+' '+THEMES[ad.theme][1]);
+  if(ad.streak>=STREAK)L.push(`**${nm} zum ${ad.streak}. Mal in Folge:** In deinen letzten ${ad.streak} ausgewerteten Partien war das jedes Mal dein häufigster Fehler. Der Merksatz allein reicht offenbar nicht. Üb genau solche Stellungen${ad.n?' mit dem Knopf unten.':', sobald im Fehler-Training Aufgaben dieser Art fällig sind.'}`)}
  return L.join('\n')}
+/* Rat im Fazit: Merksatz der Fehlerart und der konkrete Fall aus dieser Partie. War dieselbe Fehlerart in den letzten STREAK ausgewerteten
+   Partien (Statistik zlc_stat, nach Partiedatum) jedes Mal die häufigste, wird das gesagt und gezieltes Üben angeboten.
+   Der Fall stützt sich nur auf Engine-Angaben: dieselbe beste Antwort des Gegners, mit der themeOf die Fehlerart bestimmt. */
+const STREAK=3;
+const NOM={k:'dein König',q:'deine Dame',r:'dein Turm',b:'dein Läufer',n:'dein Springer',p:'dein Bauer'},AKK={k:'deinen König',q:'deine Dame',r:'deinen Turm',b:'deinen Läufer',n:'deinen Springer',p:'deinen Bauern'};
+function adviceR(X=R){const w=wholeR(X),top=w.themes[0]&&w.themes[0][1]>1?w.themes[0]:null,worst=top?null:w.mine.find(r=>r.theme);  // „häufigster“ erst ab zwei gleichen Fehlern
+ const theme=top?top[0]:worst?worst.theme:null;if(!theme||!THEMES[theme])return null;
+ const r=top?w.mine.find(x=>x.theme===theme&&FLAG.has(x.cls))||w.mine.find(x=>x.theme===theme):worst,streak=streakOf(theme,X);
+ return{theme,top,r,ex:r?caseText(r,X):'',streak,n:streak>=STREAK?due().filter(practice('th',theme)).length:0}}
+function streakOf(theme,X=R){const L=ST.games.filter(x=>!x.skip).sort((a,b)=>a.d-b.d),i=L.findIndex(x=>x.id===X.rec.id);let n=0;
+ for(let j=i;j>=0;j--){const th=L[j].th||{},mx=Math.max(0,...Object.values(th));if(mx&&th[theme]===mx)n++;else break}return n}
+function caseText(r,X=R){const mv=`${r.no} ${r.san}`,zug='Zug '+parseInt(r.no),aA=evAt(r.k+1,X),r0=aA&&aA.cands[0];
+ const rm=r0?new Chess(aA.fen).move({from:r0.move.slice(0,2),to:r0.move.slice(2,4),promotion:r0.move[4]}):null,rl=(r.replyLine||'').split(' ').filter(Boolean).slice(0,4),rs=rm?de(rm.san):'',fol=rl.length>1?` (Folge: ${rl.join(' ')})`:'';  // die Folge zeigt, was wirklich verloren geht (nach Dxg2 z. B. der Turm h1)
+ if(r.theme==='drohung_uebersehen'&&rm&&rm.captured)return`Vor ${mv} war ${NOM[rm.captured]} auf ${rm.to} schon angegriffen, danach schlägt dein Gegner mit ${rs}${fol}.`;
+ if(r.theme==='figur_eingestellt'&&rm&&rm.captured)return rm.to===X.mv[r.k].to?`Mit ${mv} hast du ${AKK[rm.captured]} auf ein Feld gestellt, auf dem dein Gegner mit ${rs} schlägt${fol}.`:`Nach ${mv} schlägt dein Gegner ${AKK[rm.captured]} auf ${rm.to} mit ${rs}${fol}.`;
+ if(r.theme==='matt_verpasst'&&r.mate&&r.best)return`In ${zug} hattest du Matt in ${r.mate} mit ${r.best}, gespielt hast du ${r.san}.`;
+ if(r.theme==='matt_zugelassen'&&r.replyLine)return r.replyLine.includes(' ')?`Nach ${mv} konnte dein Gegner mattsetzen (Folge: ${r.replyLine}).`:`Nach ${mv} konnte dein Gegner mit ${r.replyLine} mattsetzen.`;
+ if(r.theme==='taktik_verpasst'&&r.best)return`In ${zug} gab es ${r.best}${(r.bestLine||'').includes(' ')?` (Folge: ${r.bestLine})`:''}, gespielt hast du ${r.san}.`;
+ return r.best?`Bei ${mv} war ${r.best} besser.`:''}
+function wholeActs(){const ad=adviceR();return ad&&ad.streak>=STREAK&&ad.n?[['th:'+ad.theme,`${THEMES[ad.theme][0]} üben (${ad.n})`,'pri']]:null}
 function wholeFacts(){const w=wholeR(),L=[],mc=R.color;
  const one=r=>`- ${r.no} ${r.san} (${CN[r.cls]}${r.theme?', '+THEMES[r.theme][0]:''}; ${PHASES[phasesR()[r.k]]}). Davor: ${words(r.before,mc)}, danach: ${words(r.after,mc)}. Besser war ${r.best}: ${r.bestSay}. Stärkste Antwort auf ${r.san}: ${r.replySay||'keine'}`;
  L.push(`Ergebnis für den Schüler: ${w.res}${R.rec.term?' ('+R.rec.term+')':''}. Der Schüler spielte ${colorName(mc)}. Beste Züge: ${w.acc.c.best} von ${w.nMe}.`);
@@ -920,14 +941,16 @@ function wholeFacts(){const w=wholeR(),L=[],mc=R.color;
  if(w.gifts)L.push(`Grobe Fehler des Gegners: ${w.gifts}, davon hat der Schüler im nächsten Zug ${w.used} richtig beantwortet.`);
  L.push('Wichtigste Fehler des Schülers, schwerster zuerst:',...(w.mine.length?w.mine.slice(0,4).map(one):['- keine groben Fehler']));
  if(w.opp.length)L.push('Wichtigste Fehler des Gegners:',...w.opp.slice(0,2).map(one));
- if(w.themes.length)L.push('Fehlerarten des Schülers: '+w.themes.map(([t,c])=>`${THEMES[t][0]} ${c}× (Gewohnheit dagegen: ${THEMES[t][1]})`).join('; '));
+ if(w.themes.length)L.push('Fehlerarten des Schülers: '+w.themes.map(([t,c])=>`${THEMES[t][0]} ${c}×`).join('; '));
+ const ad=adviceR();if(ad){L.push(`Fehlerart für den Rat: ${THEMES[ad.theme][0]}. Merksatz dazu (steht schon in der Engine-Antwort, nicht wörtlich wiederholen): ${THEMES[ad.theme][1]}`);
+  if(ad.ex)L.push(`Konkreter Fall aus dieser Partie: ${ad.ex}`);if(ad.streak>=STREAK)L.push(`Dieselbe Fehlerart war in den letzten ${ad.streak} ausgewerteten Partien des Schülers jedes Mal die häufigste.`)}
  return L.join('\n')}
-const wholeContext=()=>`AUSWERTUNG einer ganzen, bereits gespielten Partie gegen einen menschlichen Gegner. Es geht um den gesamten Verlauf, nicht um eine einzelne Stellung.\n${wholeFacts()}`;
+const wholeContext=()=>`AUSWERTUNG einer ganzen, bereits gespielten Partie gegen einen menschlichen Gegner. Es geht um den gesamten Verlauf, nicht um eine einzelne Stellung.\n${wholeFacts()}`+(wholeActs()?'\nUnter deiner Antwort steht ein Knopf, mit dem der Schüler genau diese Fehlerart im Fehler-Training übt. Sag im letzten Absatz offen, dass der Merksatz allein bisher nicht gereicht hat, und verweise auf diesen Knopf.':'');
 const askWhole=()=>ask(`Werte die ganze Partie aus. Für diese Antwort gilt statt der 2–4 Sätze: vier kurze Absätze, jeder beginnt mit einer fetten Überschrift, zusammen höchstens 160 Wörter.
 **Verlauf:** Wie lief die Partie, und wo ist sie gekippt?
 **Das war gut:** Eine Stärke, die sich aus den Angaben oben belegen lässt.
 **Das hat dich gebremst:** Der wichtigste Fehler oder das Muster mehrerer Fehler, mit Zug und Grund.
-**Daran arbeitest du:** Genau eine Gewohnheit für die nächste Partie.
+**Daran arbeitest du:** Genau eine Gewohnheit für die nächste Partie, gezeigt am konkreten Fall aus dieser Partie (mit Zug): Was hätte der Schüler dort fragen oder prüfen müssen? Den Merksatz nicht wörtlich wiederholen.
 Lobe nichts, was die Angaben nicht hergeben.`,{label:'Wie war die Partie insgesamt?',kind:'whole'});
 /* Öffnen und Schließen */
 async function openReview(rec){$('imp').hidden=true;if(asking)asking.abort();

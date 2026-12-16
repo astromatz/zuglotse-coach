@@ -35,7 +35,7 @@ const sse = t => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ t
 let fails = 0;
 const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) fails++ };
 
-async function setup(browser, { key = false, cc = '', chesscom } = {}) {
+async function setup(browser, { key = false, cc = '', chesscom, stat = null } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const prompts = [], ccCalls = [];
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
@@ -43,17 +43,18 @@ async function setup(browser, { key = false, cc = '', chesscom } = {}) {
     await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse('Erklärung vom Coach. Der Springer auf e5 ist stark.') });
   });
   await page.route('https://api.chess.com/**', async r => { ccCalls.push(r.request().url()); await (chesscom || (r => r.abort()))(r) });
-  await page.addInitScript(({ key, cc, LIVE }) => {
+  await page.addInitScript(({ key, cc, LIVE, stat }) => {
     if (sessionStorage.getItem('init')) return;
     sessionStorage.setItem('init', '1');
     localStorage.clear();
     localStorage.setItem('zlc_game', JSON.stringify({ color: 'w', moves: LIVE, recs: {}, chat: [{ who: 'sys', text: 'Live-Partie', id: 1 }], paused: null, log: [], tries: {}, undos: 0, gid: 1 }));
     localStorage.setItem('zlc_set', JSON.stringify({ cc, batch: false })); // automatische Analyse: eigener Test in stat.test.mjs
+    if (stat) localStorage.setItem('zlc_stat', JSON.stringify(stat));
     if (key) {
       localStorage.setItem('zuglotse_ai_v1', JSON.stringify({ provider: 'gemini', apiKey: 'test', model: '' }));
       localStorage.setItem('zlc_ai', JSON.stringify({ provider: 'gemini', v: 3, per: { gemini: { model: 'gemini-flash-lite-latest', choices: ['gemini-flash-lite-latest'] } } }));
     }
-  }, { key, cc, LIVE });
+  }, { key, cc, LIVE, stat });
   await page.goto(URL);
   await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
   return { page, prompts, ccCalls };
@@ -135,6 +136,7 @@ try {
     ok(/Eröffnung \(Zug 1–7\): du \d+ %/.test(fz) && /Größter Umschwung: .*Besser war/.test(fz) && /am Ende Matt/.test(fz), 'Fazit nennt Phase, Umschwung und Ausgang');
     ok(await page.locator('.msg.me').last().locator('.at').count() === 0, 'Fazit-Frage hängt an keinem einzelnen Zug');
     ok(prompts.length === 0, 'Fazit ohne Schlüssel: keine KI-Anfrage');
+    ok(/Zum Beispiel: /.test(fz) && !/Mal in Folge/.test(fz) && await page.locator('.msg.coach .acts button', { hasText: 'üben' }).count() === 0, 'erste ausgewertete Partie: konkreter Fall, aber kein Wiederholungshinweis und kein Übungsknopf');
 
     /* Aufgaben aus der importierten Partie */
     const pz = await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_prof')).puzzles);
@@ -215,7 +217,9 @@ try {
 
   /* 3. Mit Schlüssel: Warum? fragt die KI mit den Fakten zur Stellung, aber ohne Namen */
   {
-    const { page, prompts } = await setup(browser, { key: true, cc: 'MeinName', chesscom: okChesscom });
+    /* zwei ältere ausgewertete Partien, jeweils mit „Drohung übersehen“ als häufigstem Fehler: Partie A ist dann die dritte in Folge */
+    const old = d => ({ id: 'alt' + d, d, r: 'N', c: 'w', cls: 'Schnellschach', op: null, a: 70, oa: 80, n: 20, b: 5, ph: [[10, 700, 1], [10, 700, 1], [0, 0, 0]], th: { drohung_uebersehen: 2, taktik_verpasst: 1 }, mf: 0, mm: 0, g: 0, u: 0, v10: null, win: 0 });
+    const { page, prompts } = await setup(browser, { key: true, cc: 'MeinName', chesscom: okChesscom, stat: { games: [old(1000), old(2000)] } });
     await page.click('#bImp');
     await page.waitForFunction(() => document.querySelectorAll('#ccList .gi').length === 3, null, { timeout: 10000 });
     ok(true, 'gespeicherter Name: Liste lädt ohne Eingabe');
@@ -262,6 +266,14 @@ try {
     console.log(pw.slice(pw.indexOf('=== Nachbesprechung')));
     ok(/AUSWERTUNG einer ganzen/.test(pw) && /Phasen/.test(pw) && /Wichtigste Fehler des Schülers/.test(pw) && !/undefined|NaN|null/.test(pw), 'Fazit-Prompt enthält Verlauf, Phasen und Fehler');
     ok(!/gegner99|meinname/i.test(pw), 'Fazit-Prompt enthält keine Benutzernamen');
+    /* Rat mit konkretem Fall (A) und Hinweis auf die Wiederholung samt Übungsknopf (B) */
+    const fz3 = await page.locator('.msg.coach').last().locator('.eng').innerText();
+    console.log('Rat:', fz3.slice(fz3.indexOf('Dein ')));
+    ok(/Dein häufigster Fehler: Drohung übersehen \(\d×\)\. Zum Beispiel: Vor \d+[.…] \S+ war (dein|deine) \S+ auf [a-h][1-8] schon angegriffen, danach schlägt dein Gegner mit \S+( \(Folge: [^)]+\))?\./.test(fz3), 'Rat nennt den konkreten Fall aus der Partie');
+    ok(/Drohung übersehen zum 3\. Mal in Folge/.test(fz3), 'Wiederholung in 3 Partien wird genannt');
+    ok(/Konkreter Fall aus dieser Partie: Vor /.test(pw) && /nicht wörtlich wiederholen/.test(pw) && /verweise auf diesen Knopf/.test(pw) && !/Gewohnheit dagegen/.test(pw), 'KI bekommt den Fall, die Wiederholung und den Hinweis auf den Knopf');
+    const tb = page.locator('.msg.coach .acts button', { hasText: 'Drohung übersehen üben' });
+    ok(await tb.count() === 1, `Knopf zum gezielten Üben: „${await tb.first().textContent().catch(() => '')}“`);
     /* Eingabefeld erst nach ✎, nach dem Senden wieder weg */
     ok(!(await page.locator('#q').isVisible()), 'Analyse: Eingabefeld ist zunächst ausgeblendet');
     await page.click('#bAsk');
@@ -285,8 +297,11 @@ try {
     const [b2, m2, s2] = await size();
     ok(b2 <= 261 && m2 - m1 >= b1 - b2 - 2 && s2 >= s1, `Brett klein: Brett ${Math.round(b1)}→${Math.round(b2)} px, Chat ${m1}→${m2} px, Zugleiste ${s1}→${s2} px`);
     ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_set')).small === true), 'Brettgröße steht in zlc_set');
-    await chip(page, 'Beenden');
+    await tb.click();
+    ok(await page.locator('.app.train').count() === 1 && /Fehler-Training/.test(await state(page)), 'Übungsknopf startet das Fehler-Training');
+    ok(await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('zlc_prof')).puzzles, t = new Set(p.filter(x => x.theme === 'drohung_uebersehen').map(x => x.fen)); return t.size > 0 }), 'es gibt Aufgaben dieser Fehlerart');
     ok(!(await page.locator('#bSize').isVisible()) && await page.locator('#q').isVisible() && (await page.locator('#board').boundingBox()).height > 300, 'außerhalb der Analyse: großes Brett, Eingabefeld da, kein Größen-Knopf');
+    await chip(page, 'Training beenden');
     await page.close();
   }
 
