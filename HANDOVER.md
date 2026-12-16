@@ -1,8 +1,11 @@
 # Handover: Zuglotse Coach (Stand 16.12.2026, 4. Sitzung)
 
 ## Aktueller Stand (16.12.) – gilt vor allem, was weiter unten steht
-- **Live:** main `6275db1` (PR #9: Fazit zur ganzen Partie, Fehler aus Importen ins Training). Sichern und Wiederherstellen hat Mathias auf dem iPhone erfolgreich getestet. Ob er das Fazit mit echter KI geprüft hat, ist offen.
-- **Wartet auf Mathias' Merge:** Branch `claude/statistik` (Pull Request „Statistik mit automatischer Analyse“), `stats.js?v=1`.
+- **Live:** main `6006aca` (PR #9 Fazit, PR #10 Statistik mit automatischer Analyse, `stats.js?v=1`). Mathias am 16.12.: „App funktioniert gut.“
+- **Wartet auf Mathias' Merge:** Branch `claude/sicherung-erinnerung` (`backup.js?v=2`): Erinnerung nach 14 Tagen, Rückfrage vor dem Ersetzen neuerer Daten.
+  - `ZLBAK.remind()` und `ZLBAK.missing()` in `backup.js`; `zlc_backup_at` und `zlc_backup_later` gehören zum Gerät und stehen nicht in der Datei.
+  - Wiederherstellen ersetzt, es führt nicht zusammen. Bewusst so gelassen.
+- **Aufbau der Statistik (live):**
   - `stats.js`: Eröffnungsliste (Erkennung über die Stellung) und Zusammenfassung; Anzeige in `renderStat()` in `index.html`.
   - `zlc_stat`: ein kleiner Eintrag je Partie (max. 500). `zlc_imp` hält jetzt 40 volle Analysen, die ältesten weichen zuerst.
   - Automatische Analyse `runBatch()`: rechnet mit `calc()` ohne Zwischenspeicher, wartet bei laufender Zugprüfung und geöffneter Analyse, `set.batch` = an/aus.
