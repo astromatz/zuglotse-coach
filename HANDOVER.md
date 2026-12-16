@@ -3,9 +3,9 @@
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `8ecd265`, veröffentlicht. Versionen: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1`.
+- `main` = `49875b8`, veröffentlicht. Versionen: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1`.
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
-- Offen: Pull Request „README aktualisiert“ (Branch `claude/doku`, nur Text).
+- Offen: Pull Request „Schrift aus dem Repo statt von Google Fonts“ (Branch `claude/schrift-lokal`).
 
 ## Erledigt in der 4. Sitzung (16.12.)
 | PR | Inhalt | Rückmeldung Mathias |
@@ -13,6 +13,7 @@
 | #9 | Fazit zur ganzen Partie, Fehler aus Importen ins Training | übernommen |
 | #10 | Statistik, automatische Analyse, Kopfzeile und Einstellungen aufgeräumt | „App funktioniert gut.“ |
 | #11 | Erinnerung an die Sicherung, Rückfrage vor dem Ersetzen | „Erledigt“ |
+| #12 | README aktualisiert | übernommen |
 
 Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Sicherung (13.12., nachdem iOS den Speicher gelöscht hatte).
 
@@ -64,7 +65,7 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-1. **Google Fonts:** `index.html` lädt die Schrift Inter von Google, dabei geht die IP-Adresse an Google. Vorschlag: Schrift ins Repo legen. Entscheidung Mathias offen.
+1. **Google Fonts in der Original-Zuglotse:** `app/layout.tsx` (Repo `astromatz/zuglotse`) lädt DM Sans, JetBrains Mono und eine weitere Schrift von Google. Im Coach ist das mit `claude/schrift-lokal` behoben, dort noch nicht. Entscheidung Mathias offen.
 2. Knöpfe im Fehler-Training auf „Engine zuerst“ umstellen.
 3. KI-Erklärung in der laufenden Partie nur auf Klick statt automatisch (spart Anfragen).
 4. Ab einer Stellung gegen die Engine weiterspielen.
