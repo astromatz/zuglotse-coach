@@ -141,6 +141,10 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .shead{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;background:var(--panel);margin:0 -18px 8px;padding:10px 12px 8px 18px}.shead h2{margin:0}
 .x{border:0;background:none;width:44px;height:44px;padding:0;font-size:18px;color:var(--mute)}
 .sheet h3.sec{font-size:15px;color:var(--fg);font-weight:700;margin:22px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.shead+h3.sec{border:0;padding:0;margin-top:0}
+/* Erinnerung an die Sicherung */
+.remind{display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.3}.remind[hidden]{display:none}.remind span{flex:1}.remind button{flex:none;font-size:13px;min-height:36px;padding:4px 10px}
+.app.train .remind,.app.review .remind{display:none}
+#bakAsk[hidden]{display:none}#bakAsk ul{margin:4px 0 8px;padding-left:20px;font-size:14px}#bakAsk .col{display:grid;gap:6px}
 /* Statistik */
 #stat .box{height:92dvh}
 .sfilt{display:flex;gap:6px;margin:10px 0;align-items:center}.sfilt button,.sfilt select{font-size:13.5px;min-height:36px;padding:4px 10px;border-radius:99px}.sfilt button{flex:1;white-space:nowrap}.sfilt select{border:1px solid var(--line);background:var(--panel);color:var(--fg);font-family:inherit;flex:1}
@@ -165,7 +169,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 </style>
 <script src="chess.js"></script>
 <script src="llm.js?v=11"></script>
-<script src="backup.js?v=1"></script>
+<script src="backup.js?v=2"></script>
 <script src="stats.js?v=1"></script>
 </head><body>
 <div class="app">
@@ -177,6 +181,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
   <div class="ctrl"><button id="bUndo" aria-label="Zug zurücknehmen">↶</button><button id="bNext" aria-label="Nächster Zug">▶</button><button id="bFlip" aria-label="Brett drehen">⇅</button><div class="strip" id="strip"></div></div>
  </section>
  <section class="coach" aria-label="Coach-Chat">
+  <div class="remind" id="remind" hidden><span id="remindTxt"></span><button class="pri" id="bRemind">Sichern</button><button id="bRemindLater">Später</button></div>
   <div class="msgs" id="msgs" aria-live="polite"></div>
   <div class="chips" id="chips"></div>
   <form class="ask" id="askForm"><input id="q" type="text" placeholder="Frag deinen Coach …" autocomplete="off" enterkeyhint="send"><button class="pri" id="bSend">Senden</button></form>
@@ -224,6 +229,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  <p class="note">iOS kann den Speicher der App löschen, dann sind Schlüssel, Partie-Analysen und Fortschritt weg. Sichere sie als Datei (z. B. in iCloud Drive) und lies sie danach wieder ein. Die Datei enthält deine API-Schlüssel im Klartext.</p>
  <div class="row"><button id="bBackup">Sichern</button><label class="btnlike" for="bakFile" id="bRestore" role="button">Wiederherstellen</label></div>
  <p class="note" id="bakNote"></p>
+ <div class="scard focus" id="bakAsk" role="alertdialog" aria-label="Rückfrage zur Wiederherstellung" hidden></div>
  <p class="note"><a href="https://astromatz.github.io/zuglotse/">Zuglotse öffnen</a> – Stellungen aufbauen, fotografieren und analysieren.</p>
 </div></div>
 <input type="file" id="bakFile" class="vh" tabindex="-1" aria-hidden="true">
@@ -1044,7 +1050,7 @@ $('statBody').addEventListener('click',e=>{const b=e.target.closest('button');if
  if(d.win!=null)sui.win=+d.win;else if(d.pick)sui.pick=d.pick;else if(d.all)sui.all=!sui.all;else return;renderStat()});
 $('statBody').addEventListener('change',e=>{if(e.target.id==='statCls'){sui.cls=e.target.value;renderStat()}});
 /* ---------- Einstellungen ---------- */
-function openSheet(){$('imp').hidden=true;$('stat').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey();syncBak()}
+function openSheet(){$('imp').hidden=true;$('stat').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey();syncBak();$('bakAsk').hidden=true}
 let provDraft=null;
 function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const act=c.apiKey&&c.provider===provDraft;const own=ZLLM.keyFor(provDraft);
  [...$('segProv').children].forEach(b=>b.classList.toggle('on',b.dataset.p===provDraft));
@@ -1086,14 +1092,35 @@ $('optAdapt').onchange=()=>{set.adapt=$('optAdapt').checked;saveSet()};
 $('bTrain').onclick=()=>{mode==='train'?endTraining():startTraining()};$('bTrain2').onclick=()=>startTraining();
 /* ---------- Sicherung (backup.js) ---------- */
 const bak={since:ZLBAK.since(localStorage),persisted:null};
-function syncBak(){$('bakNote').textContent=bak.since?`Speicher dieses Geräts seit ${new Date(bak.since).toLocaleDateString('de-DE')}${bak.persisted===true?' · dauerhaft':bak.persisted===false?' · kann vom System gelöscht werden':''}. Safari und die Home-Screen-App speichern getrennt.`:''}
+const bakAge=()=>{const t=ZLBAK.last(localStorage);if(!t)return'Auf diesem Gerät noch keine Sicherung vermerkt.';const d=Math.floor((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5+.5);return`Letzte Sicherung: ${d<=0?'heute':d===1?'gestern':`vor ${d} Tagen`}.`};
+function syncBak(){$('bakNote').textContent=bakAge()+(bak.since?` Speicher dieses Geräts seit ${new Date(bak.since).toLocaleDateString('de-DE')}${bak.persisted===true?' · dauerhaft':bak.persisted===false?' · kann vom System gelöscht werden':''}. Safari und die Home-Screen-App speichern getrennt.`:'')}
 // Mit gespeichertem Schlüssel oder Fortschritt den Browser bitten, nichts automatisch zu löschen.
 if(ZLLM.load().apiKey||P.games.length||localStorage.getItem('zlc_imp'))ZLBAK.persist().then(v=>{bak.persisted=v;syncBak()});
-$('bBackup').onclick=async()=>{try{const r=await ZLBAK.share(ZLBAK.create(localStorage));if(r==='downloaded')$('bakNote').textContent='Sicherung heruntergeladen.';else if(r==='shared')$('bakNote').textContent='Sicherung übergeben. Am iPhone: „In Dateien sichern“.'}
- catch(e){console.error('Sicherung fehlgeschlagen:',e);$('bakNote').textContent='Die Sicherung konnte nicht erstellt werden.'}};
+async function doBackup(){if(impT)saveImp(true);  // noch nicht geschriebene Analysen mitnehmen
+ try{const r=await ZLBAK.share(ZLBAK.create(localStorage));if(r==='cancelled')return false;ZLBAK.done(localStorage);syncRemind();syncBak();
+  $('bakNote').textContent=r==='downloaded'?'Sicherung heruntergeladen.':'Sicherung übergeben. Am iPhone: „In Dateien sichern“.';return true}
+ catch(e){console.error('Sicherung fehlgeschlagen:',e);$('bakNote').textContent='Die Sicherung konnte nicht erstellt werden.';return false}}
+$('bBackup').onclick=doBackup;
+/* Erinnerung über dem Chat, wenn die letzte Sicherung 14 Tage alt ist */
+function syncRemind(){const r=ZLBAK.remind(localStorage,P.games.length+ST.games.length);$('remind').hidden=!r;
+ if(r)$('remindTxt').textContent=r.days==null?'Noch keine Sicherung vermerkt. iOS kann deine Daten löschen.':`Letzte Sicherung vor ${r.days} Tagen.`}
+$('bRemind').onclick=doBackup;$('bRemindLater').onclick=()=>{ZLBAK.later(localStorage);syncRemind()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRemind()});syncRemind();
+/* Wiederherstellen: erst fragen, wenn dabei neuere Daten verloren gingen */
+function restore(text){clearTimeout(impT);impT=null;bat.halt=true;/* keine verzögerte Speicherung überschreibt die Sicherung */
+ try{const n=ZLBAK.apply(localStorage,text);$('bakNote').textContent=`Sicherung eingelesen (${n} Einträge). Der Coach lädt neu …`;setTimeout(()=>location.reload(),300)}catch(e){bat.halt=false;throw e}}
+function askRestore(text,m){const pl=(n,t)=>`${n} Partie${n===1?'':'n'} ${t}`,L=[];
+ if(m.games)L.push(pl(m.games,'aus Analyse und Statistik'));if(m.engine)L.push(pl(m.engine,'gegen die Engine'));if(m.training)L.push('Fortschritt im Fehler-Training');if(m.live)L.push('der Stand der laufenden Partie');if(m.keys)L.push('ein API-Schlüssel');
+ if(!L.length)return false;const el=$('bakAsk');
+ el.innerHTML=`<b>Hier liegen neuere Daten</b><p>Die Sicherung${m.created?' vom '+new Date(m.created).toLocaleDateString('de-DE'):''} ersetzt den Stand auf diesem Gerät. Darin fehlt:</p><ul>${L.map(x=>`<li>${x}</li>`).join('')}</ul><div class="col"><button class="pri" data-a="save">Zuerst aktuellen Stand sichern</button><button data-a="go">Trotzdem ersetzen</button><button data-a="no">Abbrechen</button></div>`;
+ el.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+  if(a==='save'){if(await doBackup()){b.disabled=true;b.textContent='Aktueller Stand gesichert ✓'}return}
+  el.hidden=true;if(a==='go')try{restore(text)}catch(err){$('bakNote').textContent=err.message||'Die Sicherung konnte nicht eingelesen werden.'}else syncBak()};
+ el.hidden=false;el.scrollIntoView({block:'center'});return true}
 $('bakFile').onchange=async e=>{const inp=e.currentTarget,f=inp.files&&inp.files[0];if(!f)return;
- try{const text=await f.text();inp.value='';clearTimeout(impT);impT=null;bat.halt=true;/* keine verzögerte Speicherung überschreibt die Sicherung */const n=ZLBAK.apply(localStorage,text);$('bakNote').textContent=`Sicherung eingelesen (${n} Einträge). Der Coach lädt neu …`;setTimeout(()=>location.reload(),300)}
- catch(err){inp.value='';bat.halt=false;$('bakNote').textContent=(err&&err.message)||'Die Sicherung konnte nicht eingelesen werden.'}};
+ $('bakAsk').hidden=true;
+ try{const text=await f.text();inp.value='';if(impT)saveImp(true);if(!askRestore(text,ZLBAK.missing(localStorage,text)))restore(text)}
+ catch(err){inp.value='';$('bakNote').textContent=(err&&err.message)||'Die Sicherung konnte nicht eingelesen werden.'}};
 let resetT;$('bReset').onclick=()=>{const b=$('bReset');if(b.dataset.arm){P.games=[];P.puzzles=[];P.learned=0;saveProf();delete b.dataset.arm;b.textContent='Fortschritt gelöscht';renderProg();renderTrainBtn();return}
  b.dataset.arm='1';b.textContent='Wirklich alles löschen? Noch einmal tippen';clearTimeout(resetT);resetT=setTimeout(()=>{delete b.dataset.arm;b.textContent='Fortschritt löschen'},4000)};
 $('bUndo').onclick=()=>{if(mode==='review'){goTo(R.cur-1);return}if(mode==='train')return;if(S.paused!=null){act('undo',S.paused);return}undo()};$('bFlip').onclick=()=>{flipped=!flipped;renderBoard()};

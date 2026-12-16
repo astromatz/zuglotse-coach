@@ -31,7 +31,8 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 iOS kann den Speicher einer Home-Screen-App komplett löschen. Dann sind Schlüssel, Partie-Analysen, Fortschritt und Einstellungen weg (am 13.12.2026 so passiert). Safari und die Home-Screen-App haben außerdem getrennte Speicher, und ein neu angelegtes Home-Screen-Symbol beginnt leer.
 
 * Einstellungen ⚙︎ → „Sicherung“ → **Sichern**: legt alles als JSON-Datei ab (iPhone: Teilen-Menü → „In Dateien sichern“, z. B. iCloud Drive). Die Datei enthält die API-Schlüssel im Klartext.
-* **Wiederherstellen**: Datei wählen, der Coach lädt neu. Eine Sicherung von Zuglotse wird abgelehnt.
+* **Wiederherstellen**: Datei wählen, der Coach lädt neu. Die Sicherung ersetzt den Stand auf dem Gerät, sie ergänzt ihn nicht. Liegen dort neuere Daten (Partien, Trainingsfortschritt, laufende Partie, Schlüssel), fragt der Coach vorher und bietet an, den aktuellen Stand zuerst zu sichern. Eine Sicherung von Zuglotse wird abgelehnt.
+* **Erinnerung**: Über dem Chat erscheint ein Hinweis, wenn die letzte Sicherung 14 Tage alt ist oder es ab 3 ausgewerteten Partien noch keine gibt. „Später“ verschiebt ihn um 3 Tage. Das Datum gilt als gesetzt, sobald die Datei übergeben wurde; ob sie wirklich in „Dateien“ liegt, kann der Coach nicht sehen.
 * Darunter steht, seit wann der Speicher auf diesem Gerät besteht (`zlc_storage_since`). Springt das Datum auf heute, hat das System gelöscht.
 * Mit gespeichertem Schlüssel oder Fortschritt bittet der Coach per `navigator.storage.persist()` um dauerhaften Speicher. Ob iOS das gewährt, entscheidet iOS.
 * Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`; Code in `backup.js`.
