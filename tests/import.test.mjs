@@ -94,7 +94,8 @@ try {
     await page.waitForSelector('.app.review');
     ok(/Startstellung/.test(await state(page)), 'Analyse beginnt in der Startstellung');
     ok(await page.locator('#graph').isVisible() && !(await page.locator('#evalbar').isVisible()), 'Verlaufskurve ersetzt die Bewertungsleiste');
-    ok(await page.locator('#chips button').count() === 4, 'vier Knöpfe in der Analyse');
+    ok(await page.locator('#chips button').count() === 5, 'fünf Knöpfe in der Analyse');
+    ok(await page.evaluate(() => { const c = document.getElementById('chips'); return c.scrollWidth <= c.clientWidth }), 'alle Knöpfe bei 390 px ohne Wischen sichtbar');
     const chipBox = await page.locator('#chips').boundingBox();
     ok(chipBox.height < 50, `Knöpfe in einer Zeile (Höhe ${Math.round(chipBox.height)} px)`);
     await waitDone(page);
@@ -127,6 +128,20 @@ try {
     ok(await page.locator('.msg.me .at').last().textContent() === 'bei ' + s2.split(' · ')[0].replace(/[?!]+$/, ''), `Frage trägt ihren Zug: „${await page.locator('.msg.me .at').last().textContent()}“`);
     ok(prompts.length === 0, 'ohne Schlüssel keine KI-Anfrage');
 
+    /* Fazit: Auswertung der ganzen Partie, ohne Schlüssel nur von der Engine */
+    await chip(page, 'Fazit');
+    await page.waitForFunction(() => /Ganze Partie: Niederlage/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 20000 });
+    const fz = await page.locator('.msg.coach').last().innerText();
+    console.log(fz);
+    ok(/Eröffnung \(Zug 1–7\): du \d+ %/.test(fz) && /Größter Umschwung: .*Besser war/.test(fz) && /am Ende Matt/.test(fz), 'Fazit nennt Phase, Umschwung und Ausgang');
+    ok(await page.locator('.msg.me').last().locator('.at').count() === 0, 'Fazit-Frage hängt an keinem einzelnen Zug');
+    ok(prompts.length === 0, 'Fazit ohne Schlüssel: keine KI-Anfrage');
+
+    /* Aufgaben aus der importierten Partie */
+    const pz = await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_prof')).puzzles);
+    ok(pz.length >= 1 && pz.length <= 3 && pz.every(p => p.imp === 1 && p.color === 'w' && p.gid === 'https://www.chess.com/game/live/111' && p.best), `${pz.length} Aufgaben aus dem Import, höchstens 3`);
+    ok(+(await page.locator('#trainCnt').textContent()) === pz.length, 'Zähler an der Zielscheibe stimmt');
+
     const gb = await page.locator('#graph').boundingBox();
     await page.mouse.click(gb.x + gb.width - 2, gb.y + gb.height / 2);
     ok(/Sf3#/.test(await state(page)) && /Matt/.test(await state(page)), `Tipp ans Ende der Kurve: „${await state(page)}“`);
@@ -148,6 +163,15 @@ try {
     await waitDone(page);
     ok(Date.now() - t1 < 3000, `gespeicherte Analyse öffnet sofort (${Date.now() - t1} ms)`);
     await chip(page, 'Beenden');
+
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_prof')).puzzles.length) === pz.length, 'erneutes Öffnen legt keine doppelten Aufgaben an');
+    await page.click('#bSet');
+    ok(/Importierte Partien: 1 · 0 S, 0 R, 1 N/.test(await page.locator('#progImp').textContent()), `Fortschritt: „${await page.locator('#progImp').textContent()}“`);
+    await page.click('#bClose');
+    await page.click('#bTrain');
+    ok(/importierten Partie/.test(await page.locator('#strip').textContent()), 'Training startet mit der importierten Aufgabe');
+    await chip(page, 'Training beenden');
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_game')).moves.length) === LIVE.length, 'Live-Partie steht nach dem Training wieder da');
 
     /* PGN einfügen: Namen passen nicht → Farbe wählen; Schwarz dreht das Brett */
     await page.click('#bImp');
@@ -207,6 +231,20 @@ try {
     const pr = prompts[0];
     ok(/NACHBESPRECHUNG/.test(pr) && /Zuletzt gespielter Zug \(vom Schüler\)/.test(pr) && /So ging die Partie tatsächlich weiter/.test(pr), 'Prompt enthält Nachbesprechung, Urteil und tatsächlichen Verlauf');
     ok(!/gegner99|meinname/i.test(pr), 'Prompt enthält keine Benutzernamen');
+    const last = () => page.waitForFunction(() => { const m = [...document.querySelectorAll('.msg.coach')].at(-1); return /Erklärung vom Coach/.test(m.textContent) && !m.querySelector('.typing') }, null, { timeout: 20000 });
+    await page.locator('.msg .acts button', { hasText: 'Ganze Partie auswerten' }).click();
+    await page.waitForFunction(() => /Ganze Partie:/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 20000 });
+    await last();
+    ok(prompts.length === 2, `Fazit: genau eine weitere KI-Anfrage (${prompts.length})`);
+    const pw = JSON.parse(prompts[1]).contents.at(-1).parts[0].text;
+    console.log(pw.slice(pw.indexOf('=== Nachbesprechung')));
+    ok(/AUSWERTUNG einer ganzen/.test(pw) && /Phasen/.test(pw) && /Wichtigste Fehler des Schülers/.test(pw) && !/undefined|NaN|null/.test(pw), 'Fazit-Prompt enthält Verlauf, Phasen und Fehler');
+    ok(!/gegner99|meinname/i.test(pw), 'Fazit-Prompt enthält keine Benutzernamen');
+    await page.fill('#q', 'Wo habe ich die Partie verloren?');
+    await page.click('#bSend');
+    await page.waitForFunction(() => document.querySelectorAll('.msg.me').length === 3);
+    await last();
+    ok(prompts.length === 3 && /ÜBERBLICK ÜBER DIE GANZE PARTIE/.test(prompts[2]), 'freie Frage kennt die ganze Partie');
     await page.close();
   }
 
