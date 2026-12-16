@@ -1,10 +1,19 @@
 # Zuglotse Coach
 
-Schach spielen gegen eine einstellbare Engine, mit einem Coach-Chat neben dem Brett. Der Coach erklärt den letzten Zug, den besten Zug, Drohungen, Pläne und Tauschentscheidungen und meldet sich bei Fehlern mit der Möglichkeit, den Zug zurückzunehmen. Aus eigenen Fehlern entstehen Übungsaufgaben mit Wiederholung, dazu Auswertung und Fortschritt pro Partie. Partien von Chess.com oder als PGN lassen sich importieren und Zug für Zug analysieren.
+Schach spielen gegen eine einstellbare Engine, mit einem Coach-Chat neben dem Brett. Der Coach erklärt den letzten Zug, den besten Zug, Drohungen, Pläne und Tauschentscheidungen und meldet sich bei Fehlern mit der Möglichkeit, den Zug zurückzunehmen. Aus eigenen Fehlern entstehen Übungsaufgaben mit Wiederholung. Partien von Chess.com oder als PGN lassen sich importieren und analysieren, Zug für Zug oder als Ganzes. Eine Statistik zeigt über alle Partien hinweg, woran sich das Üben am meisten lohnt.
 
 Die Schwester-App zum Aufbauen, Fotografieren und Analysieren von Stellungen ist [Zuglotse](https://github.com/astromatz/zuglotse).
 
 **Live:** <https://astromatz.github.io/zuglotse-coach/>
+
+## Bedienung auf einen Blick
+
+| Symbol oben rechts | Funktion |
+|---|---|
+| Lupe | Partie analysieren (Chess.com oder PGN) |
+| Zielscheibe | Fehler-Training, die Zahl zeigt fällige Aufgaben |
+| Balken | Statistik |
+| Zahnrad | Neue Partie, Gegnerstärke, KI-Schlüssel, Sicherung |
 
 ## Was ohne und was mit KI-Schlüssel geht
 
@@ -12,10 +21,12 @@ Die Schwester-App zum Aufbauen, Fotografieren und Analysieren von Stellungen ist
 |---|---|---|
 | Partie gegen Stockfish (400–1600 Elo) | ✓ | ✓ |
 | Fehlermarkierung, Zurücknehmen, besserer Zug als Pfeil | ✓ | ✓ |
-| Fehler-Training und Fortschritt | ✓ | ✓ |
+| Fehler-Training und Statistik | ✓ | ✓ |
 | Partie-Analyse (Chess.com, PGN): Urteile, Kurve, besserer Zug | ✓ | ✓ |
-| Erklärungen in der Partie-Analyse („Warum?“) | – | ✓ |
-| Coach-Chat mit Erklärungen | – | ✓ |
+| Fazit zur ganzen Partie: Phasen, Umschwung, Fehlerart | ✓ | ✓, zusätzlich in Worten gedeutet |
+| Antwort der Engine auf „Warum?“, „Bester Zug?“, „Was droht?“, „Tipp“, „Tauschen?“ | ✓ | ✓ |
+| Erklärungen in Worten dazu | – | ✓ |
+| Freie Fragen im Coach-Chat | – | ✓ |
 
 Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) mit dem eigenen API-Schlüssel der Nutzerin oder des Nutzers (Einstellungen ⚙︎ → KI-Coach). Die Kosten trägt also, wer den Schlüssel einträgt.
 
@@ -35,13 +46,13 @@ iOS kann den Speicher einer Home-Screen-App komplett löschen. Dann sind Schlüs
 * **Erinnerung**: Über dem Chat erscheint ein Hinweis, wenn die letzte Sicherung 14 Tage alt ist oder es ab 3 ausgewerteten Partien noch keine gibt. „Später“ verschiebt ihn um 3 Tage. Das Datum gilt als gesetzt, sobald die Datei übergeben wurde; ob sie wirklich in „Dateien“ liegt, kann der Coach nicht sehen.
 * Darunter steht, seit wann der Speicher auf diesem Gerät besteht (`zlc_storage_since`). Springt das Datum auf heute, hat das System gelöscht.
 * Mit gespeichertem Schlüssel oder Fortschritt bittet der Coach per `navigator.storage.persist()` um dauerhaften Speicher. Ob iOS das gewährt, entscheidet iOS.
-* Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`; Code in `backup.js`.
+* Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`, also auch Analysen, Statistik und Lernstand. Nicht in der Datei stehen Angaben, die nur zum Gerät gehören (siehe Tabelle unter „Technik“). Code in `backup.js`.
 
 ## Partie-Analyse
 
-Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, danach lädt die Liste der letzten 20 Partien von selbst (öffentliche Schnittstelle von Chess.com, ohne Login). Alternativ eine Partie im PGN-Format einfügen, auch aus Lichess oder anderen Apps.
+Lupe oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, danach lädt die Liste der letzten 20 Partien von selbst (öffentliche Schnittstelle von Chess.com, ohne Login). Alternativ eine Partie im PGN-Format einfügen, auch aus Lichess oder anderen Apps.
 
-* Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler und knappe Fälle darunter werden vor der Anzeige mit Tiefe 14 bestätigt. Kleine Schwankungen zwischen zwei Analysen derselben Partie bleiben möglich. Auf dem iPhone dauert eine Partie 5 s (kurz) bis 15 s (lang). Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
+* Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler und knappe Fälle darunter werden vor der Anzeige mit Tiefe 14 bestätigt. Kleine Schwankungen zwischen zwei Analysen derselben Partie bleiben möglich. Auf dem iPhone dauerte eine Partie 5 s (kurz) bis 15 s (lang), gemessen am 12.12.2026. Seither werden mehr Züge tiefer geprüft, es kann also etwas länger dauern. Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
 * Blättern mit ◀ ▶, Wischen über das Brett, Pfeiltasten, Tippen in die Zugleiste oder in die Verlaufskurve. Die Kopfzeile zeigt das Urteil des angezeigten Zugs, ein grüner Pfeil den besseren Zug.
 * Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Fazit“ (Auswertung der ganzen Partie), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
 * „Fazit“ bzw. „Ganze Partie auswerten“: Genauigkeit je Phase, größter Umschwung, genutzte Fehler des Gegners, häufigste Fehlerart. Das rechnet die App selbst, auch ohne Schlüssel; mit Schlüssel deutet die KI diese Angaben in vier Absätzen. Freie Fragen kennen danach auch die ganze Partie, nicht nur die angezeigte Stellung. Phasen: Endspiel ab höchstens 6 Figuren (ohne Könige und Bauern), davor bis Zug 10 Eröffnung, sonst Mittelspiel.
@@ -51,9 +62,17 @@ Symbol mit der Kurve oben rechts. Beim ersten Mal den Benutzernamen bei Chess.co
 * Nicht unterstützt: Chess960 und andere Varianten, Partie-Links (dafür gibt es keine dokumentierte Schnittstelle).
 * Die Urteile können von der Analyse bei Chess.com abweichen, weil eine andere Engine-Tiefe rechnet.
 
+## Fehler-Training
+
+Zielscheibe oben rechts. Die Aufgaben sind Stellungen aus eigenen Partien, in denen ein grober Fehler passiert ist. Gesucht ist der bessere Zug; gleichwertige Züge zählen auch.
+
+* Eine Runde hat höchstens 10 Aufgaben. Aus der Statistik heraus lässt sie sich auf eine Fehlerart oder Spielphase eingrenzen.
+* Zwei Versuche je Aufgabe, danach zeigt der Coach die Lösung.
+* Wiederholung in wachsenden Abständen: auf Anhieb gelöst kommt die Aufgabe nach 1, 3, 7 und 16 Tagen wieder. Beim fünften Mal gilt sie als gelernt und verschwindet. Nicht gelöst beginnt sie am nächsten Tag von vorn.
+
 ## Statistik
 
-Symbol mit den drei Balken oben rechts. Zwei Reiter: „Meine Partien“ (Chess.com und PGN) und „Gegen die Engine“ (der frühere „Fortschritt“ aus den Einstellungen).
+Balken oben rechts. Zwei Reiter: „Meine Partien“ (Chess.com und PGN) und „Gegen die Engine“. Die beiden werden nicht vermischt, weil die Engine anders spielt als Menschen.
 
 * Oben steht immer eine Empfehlung: die häufigste Fehlerart der gewählten Partien, mit Merksatz und einem Knopf, der nur passende Aufgaben aus dem Fehler-Training startet.
 * Taktik-Bilanz: grobe Fehler nach Art, bestrafte Fehler des Gegners, gefundene Matts in 1 bis 3, gewonnene Gewinnstellungen.
@@ -61,26 +80,44 @@ Symbol mit den drei Balken oben rechts. Zwei Reiter: „Meine Partien“ (Chess.
 * Eröffnungen: Bilanz und Stellung nach Zug 10, je Farbe, immer aus allen Partien. Erkannt wird über die Stellung, also auch bei Zugumstellung; die Liste steht in `stats.js`.
 * Leitzahl sind grobe Fehler (Patzer, Fehler, verpasste Matts), nicht die Genauigkeit, weil die auch mit mehreren groben Fehlern hoch bleibt. Trend: Vergleich mit den gleich vielen Partien davor, ab 5 Partien.
 * Automatische Analyse: Ist ein Benutzername gespeichert, lädt der Coach beim Start die letzten 20 Partien von Chess.com (höchstens alle 30 Minuten) und analysiert neue der Reihe nach. Das läuft nur bei offener App und wartet, solange ein Zug geprüft wird. Anhalten und Fortsetzen geht in der Statistik.
-* Gespeichert wird je Partie ein kleiner Eintrag (`zlc_stat`, höchstens 500 Partien). Er bleibt, auch wenn die volle Analyse (`zlc_imp`, jetzt 40 Partien) verdrängt wird.
+* Gespeichert wird je Partie ein kleiner Eintrag (`zlc_stat`, höchstens 500 Partien). Er bleibt, auch wenn die volle Analyse (`zlc_imp`, 40 Partien) verdrängt wird.
 
 ## Datenschutz
 
 Partien, Fortschritt und Übungsaufgaben bleiben auf dem Gerät. Bei einer Frage an den Coach gehen Stellung, Zugliste und die Frage an den gewählten KI-Anbieter. Beim Import und beim automatischen Laden geht nur der Benutzername an Chess.com. An den KI-Anbieter gehen auch bei der Partie-Analyse keine Benutzernamen und keine PGN-Kopfzeilen.
+
+Die Schriftart Inter wird beim Öffnen von Google Fonts geladen. Dabei erfährt Google die IP-Adresse des Geräts, auch ohne KI-Schlüssel.
 
 ## Technik
 
 Reines HTML und JavaScript ohne Build-Schritt.
 
 ```text
-index.html           App (Brett, Partie, Coach, Training, Partie-Analyse, Einstellungen)
+index.html           App (Brett, Partie, Coach, Training, Partie-Analyse, Statistik, Einstellungen)
 llm.js               Anbindung Gemini / OpenAI / Claude (ein Aufruf pro Frage, ohne Werkzeuge)
-backup.js            Sicherung als Datei, dauerhafter Speicher
+backup.js            Sicherung als Datei, Erinnerung, Rückfrage, dauerhafter Speicher
 stats.js             Statistik: Eröffnungen erkennen, Partien zusammenfassen
 chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift
 tests/               Browsertests
 ```
+
+Ändert sich `llm.js`, `backup.js` oder `stats.js`, muss die Nummer am Script-Tag in `index.html` steigen (`?v=…`), sonst lädt der Browser die alte Datei.
+
+Gespeichert wird alles im `localStorage` des Browsers:
+
+| Eintrag | Inhalt | in der Sicherung |
+|---|---|---|
+| `zlc_game` | laufende Partie mit Chat | ja |
+| `zlc_prof` | Partien gegen die Engine, Aufgaben mit Lernstand | ja |
+| `zlc_imp` | volle Analysen importierter Partien (40) | ja |
+| `zlc_stat` | Statistik-Eintrag je importierter Partie (500) | ja |
+| `zlc_set` | Einstellungen, Benutzername bei Chess.com | ja |
+| `zlc_keys`, `zlc_ai` | API-Schlüssel, Anbieter und Modell | ja |
+| `zuglotse_ai_v1` | mit Zuglotse geteilter Schlüssel (Gemini oder OpenAI) | ja |
+| `zlc_think2_…`, `zlc_reason_…`, `zlc_anthink_…` | gemerkte Denkstufe je Modell | ja |
+| `zlc_storage_since`, `zlc_backup_at`, `zlc_backup_later` | Alter des Speichers, letzte Sicherung, verschobene Erinnerung | nein |
 
 Lokal testen:
 
@@ -97,7 +134,7 @@ python3 -m http.server 8765
 node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter
 node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen, Live-Partie unverändert
 node tests/stat.test.mjs     # Statistik, automatische Analyse
-node tests/backup.test.mjs   # Sicherung: Sichern, Speicher leeren, Wiederherstellen
+node tests/backup.test.mjs   # Sicherung: Sichern, Wiederherstellen, Erinnerung, Rückfrage
 ```
 
 ## Hosting auf GitHub Pages
