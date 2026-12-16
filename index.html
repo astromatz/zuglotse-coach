@@ -19,6 +19,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 var(--font);ov
 button,input{font:inherit;color:var(--fg)}
 button{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer;touch-action:manipulation}
 button:disabled{opacity:.45;cursor:default}
+.btnlike{display:inline-flex;align-items:center;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer;touch-action:manipulation}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
 button.pri{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
 button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);font-weight:600}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -90,7 +92,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .lvl b{color:var(--fg);font-size:15px}
 .tog{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:15px}
 .tog input{width:22px;height:22px;accent-color:var(--accent)}
-.sheet .row{display:flex;gap:8px;margin-top:18px}.sheet .row button{flex:1}.sheet .row[hidden]{display:none}
+.sheet .row{display:flex;gap:8px;margin-top:18px}.sheet .row button,.sheet .row .btnlike{flex:1}.sheet .row[hidden]{display:none}
 .note{color:var(--mute);font-size:12.5px;margin:6px 0 0}.note a{color:var(--accent)}
 .keyrow{display:flex;gap:8px;margin-top:8px}.keyrow select{flex:1;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);min-height:40px}.keyrow input{flex:1;font-size:16px;font-family:var(--mono);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-height:40px}
 @media (orientation:landscape) and (min-width:700px){
@@ -136,6 +138,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 </style>
 <script src="chess.js"></script>
 <script src="llm.js?v=11"></script>
+<script src="backup.js?v=1"></script>
 </head><body>
 <div class="app">
  <header class="top"><div class="brand">Zuglotse <span>Coach</span></div><p class="sub" id="state"></p><button class="icon" id="bImp" aria-label="Partie analysieren (Chess.com oder PGN)" title="Partie analysieren"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></button><button class="icon" id="bTrain" aria-label="Fehler-Training" title="Fehler-Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg><span class="cnt" id="trainCnt" hidden></span></button><button class="icon" id="bSet" aria-label="Fortschritt, Einstellungen und neue Partie">⚙︎</button></header>
@@ -190,10 +193,15 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
    <li>Unter „API Keys“ einen Schlüssel anlegen („Create Key“) und kopieren. Er beginnt mit „sk-ant-“.</li></ol>
   <p>Gut zu wissen: Der Schlüssel wirkt wie ein Passwort. Er bleibt nur in diesem Browser. Setz beim Anbieter ein Ausgabenlimit und lösch den Schlüssel auf fremden Geräten wieder.</p>
  </details>
+ <h3>Sicherung</h3>
+ <p class="note">iOS kann den Speicher der App löschen, dann sind Schlüssel, Partie-Analysen und Fortschritt weg. Sichere sie als Datei (z. B. in iCloud Drive) und lies sie danach wieder ein. Die Datei enthält deine API-Schlüssel im Klartext.</p>
+ <div class="row"><button id="bBackup">Sichern</button><label class="btnlike" for="bakFile" id="bRestore" role="button">Wiederherstellen</label></div>
+ <p class="note" id="bakNote"></p>
  <div class="row"><button id="bClose">Schließen</button><button class="pri" id="bNew">Neue Partie starten</button></div>
  <button class="linkbtn" id="bReset">Fortschritt löschen</button>
  <p class="note"><a href="https://astromatz.github.io/zuglotse/">Zuglotse öffnen</a> – Stellungen aufbauen, fotografieren und analysieren.</p>
 </div></div>
+<input type="file" id="bakFile" class="vh" tabindex="-1" aria-hidden="true">
 <div class="sheet" id="imp" hidden><div class="box" role="dialog" aria-label="Partie analysieren">
  <h2>Partie analysieren</h2>
  <div class="seg" id="segImp"><button data-t="cc" class="on">Chess.com</button><button data-t="pgn">PGN einfügen</button></div>
@@ -848,7 +856,7 @@ $('pgnIn').addEventListener('input',()=>{$('pgnSide').hidden=true;impNote('pgnNo
 $('pgnIn').addEventListener('paste',()=>setTimeout(()=>{if(!parsePgn($('pgnIn').value).err)pgnGo()},0));
 $('bPgnClr').onclick=()=>{pgnClear();$('pgnIn').focus()};
 /* ---------- Einstellungen ---------- */
-function openSheet(){$('imp').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey()}
+function openSheet(){$('imp').hidden=true;$('sheet').hidden=false;syncSheet();provDraft=null;syncKey();syncBak()}
 let provDraft=null;
 function syncKey(){const c=ZLLM.load();if(!provDraft)provDraft=c.provider;const act=c.apiKey&&c.provider===provDraft;const own=ZLLM.keyFor(provDraft);
  [...$('segProv').children].forEach(b=>b.classList.toggle('on',b.dataset.p===provDraft));
@@ -888,6 +896,16 @@ $('optTimes').onchange=()=>{set.times=$('optTimes').checked;saveSet();renderChat
 $('bNew').onclick=()=>{$('sheet').hidden=true;newGame()};
 $('optAdapt').onchange=()=>{set.adapt=$('optAdapt').checked;saveSet()};
 $('bTrain').onclick=()=>{mode==='train'?endTraining():startTraining()};$('bTrain2').onclick=startTraining;
+/* ---------- Sicherung (backup.js) ---------- */
+const bak={since:ZLBAK.since(localStorage),persisted:null};
+function syncBak(){$('bakNote').textContent=bak.since?`Speicher dieses Geräts seit ${new Date(bak.since).toLocaleDateString('de-DE')}${bak.persisted===true?' · dauerhaft':bak.persisted===false?' · kann vom System gelöscht werden':''}. Safari und die Home-Screen-App speichern getrennt.`:''}
+// Mit gespeichertem Schlüssel oder Fortschritt den Browser bitten, nichts automatisch zu löschen.
+if(ZLLM.load().apiKey||P.games.length||localStorage.getItem('zlc_imp'))ZLBAK.persist().then(v=>{bak.persisted=v;syncBak()});
+$('bBackup').onclick=async()=>{try{const r=await ZLBAK.share(ZLBAK.create(localStorage));if(r==='downloaded')$('bakNote').textContent='Sicherung heruntergeladen.';else if(r==='shared')$('bakNote').textContent='Sicherung übergeben. Am iPhone: „In Dateien sichern“.'}
+ catch(e){console.error('Sicherung fehlgeschlagen:',e);$('bakNote').textContent='Die Sicherung konnte nicht erstellt werden.'}};
+$('bakFile').onchange=async e=>{const inp=e.currentTarget,f=inp.files&&inp.files[0];if(!f)return;
+ try{const text=await f.text();inp.value='';clearTimeout(impT);impT=null;/* keine verzögerte Speicherung überschreibt die Sicherung */const n=ZLBAK.apply(localStorage,text);$('bakNote').textContent=`Sicherung eingelesen (${n} Einträge). Der Coach lädt neu …`;setTimeout(()=>location.reload(),300)}
+ catch(err){inp.value='';$('bakNote').textContent=(err&&err.message)||'Die Sicherung konnte nicht eingelesen werden.'}};
 let resetT;$('bReset').onclick=()=>{const b=$('bReset');if(b.dataset.arm){P.games=[];P.puzzles=[];P.learned=0;saveProf();delete b.dataset.arm;b.textContent='Fortschritt gelöscht';renderProg();renderTrainBtn();return}
  b.dataset.arm='1';b.textContent='Wirklich alles löschen? Noch einmal tippen';clearTimeout(resetT);resetT=setTimeout(()=>{delete b.dataset.arm;b.textContent='Fortschritt löschen'},4000)};
 $('bUndo').onclick=()=>{if(mode==='review'){goTo(R.cur-1);return}if(mode==='train')return;if(S.paused!=null){act('undo',S.paused);return}undo()};$('bFlip').onclick=()=>{flipped=!flipped;renderBoard()};
