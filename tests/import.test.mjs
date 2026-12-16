@@ -93,7 +93,7 @@ try {
     await page.waitForSelector('.app.review');
     ok(/Startstellung/.test(await state(page)), 'Analyse beginnt in der Startstellung');
     ok(await page.locator('#graph').isVisible() && !(await page.locator('#evalbar').isVisible()), 'Verlaufskurve ersetzt die Bewertungsleiste');
-    ok(await page.locator('#chips button').count() === 5, 'fünf Knöpfe in der Analyse');
+    ok(await page.locator('#chips button').count() === 6, 'sechs Knöpfe in der Analyse (mit ✎)');
     ok(await page.evaluate(() => { const c = document.getElementById('chips'); return c.scrollWidth <= c.clientWidth }), 'alle Knöpfe bei 390 px ohne Wischen sichtbar');
     const chipBox = await page.locator('#chips').boundingBox();
     ok(chipBox.height < 50, `Knöpfe in einer Zeile (Höhe ${Math.round(chipBox.height)} px)`);
@@ -239,11 +239,25 @@ try {
     console.log(pw.slice(pw.indexOf('=== Nachbesprechung')));
     ok(/AUSWERTUNG einer ganzen/.test(pw) && /Phasen/.test(pw) && /Wichtigste Fehler des Schülers/.test(pw) && !/undefined|NaN|null/.test(pw), 'Fazit-Prompt enthält Verlauf, Phasen und Fehler');
     ok(!/gegner99|meinname/i.test(pw), 'Fazit-Prompt enthält keine Benutzernamen');
+    /* Eingabefeld erst nach ✎, nach dem Senden wieder weg */
+    ok(!(await page.locator('#q').isVisible()), 'Analyse: Eingabefeld ist zunächst ausgeblendet');
+    await page.click('#bAsk');
+    ok(await page.locator('#q').isVisible() && await page.evaluate(() => document.activeElement.id === 'q'), '✎ öffnet das Eingabefeld mit Cursor');
     await page.fill('#q', 'Wo habe ich die Partie verloren?');
     await page.click('#bSend');
     await page.waitForFunction(() => document.querySelectorAll('.msg.me').length === 3);
+    ok(!(await page.locator('#q').isVisible()), 'nach dem Senden ist das Eingabefeld wieder weg');
     await last();
     ok(prompts.length === 3 && /ÜBERBLICK ÜBER DIE GANZE PARTIE/.test(prompts[2]), 'freie Frage kennt die ganze Partie');
+    /* Brett klein: Chat wird höher, Wahl wird gemerkt, nur in der Analyse */
+    const size = () => page.evaluate(() => [document.getElementById('board').getBoundingClientRect().height, document.getElementById('msgs').clientHeight, document.getElementById('strip').clientWidth]);
+    const [b1, m1, s1] = await size();
+    await page.click('#bSize');
+    const [b2, m2, s2] = await size();
+    ok(b2 <= 261 && m2 - m1 >= b1 - b2 - 2 && s2 >= s1, `Brett klein: Brett ${Math.round(b1)}→${Math.round(b2)} px, Chat ${m1}→${m2} px, Zugleiste ${s1}→${s2} px`);
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('zlc_set')).small === true), 'Brettgröße steht in zlc_set');
+    await chip(page, 'Beenden');
+    ok(!(await page.locator('#bSize').isVisible()) && await page.locator('#q').isVisible() && (await page.locator('#board').boundingBox()).height > 300, 'außerhalb der Analyse: großes Brett, Eingabefeld da, kein Größen-Knopf');
     await page.close();
   }
 

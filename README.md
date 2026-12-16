@@ -55,6 +55,7 @@ Lupe oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, dan
 * Stockfish bewertet jede Stellung mit denselben Einstellungen wie in der Partie gegen die Engine (Tiefe 12), Fehler und knappe Fälle darunter werden vor der Anzeige mit Tiefe 14 bestätigt. Kleine Schwankungen zwischen zwei Analysen derselben Partie bleiben möglich. Auf dem iPhone dauerte eine Partie 5 s (kurz) bis 15 s (lang), gemessen am 12.12.2026. Seither werden mehr Züge tiefer geprüft, es kann also etwas länger dauern. Während der Analyse kann man schon blättern; die angezeigte Stellung wird zuerst berechnet.
 * Blättern mit ◀ ▶, Wischen über das Brett, Pfeiltasten, Tippen in die Zugleiste oder in die Verlaufskurve. Die Kopfzeile zeigt das Urteil des angezeigten Zugs, ein grüner Pfeil den besseren Zug.
 * Knöpfe: „Warum?“ (Urteil zum angezeigten Zug), „Bester Zug?“ (für die angezeigte Stellung), „Fehler ›“ (nächster eigener Fehler), „Fazit“ (Auswertung der ganzen Partie), „Beenden“ (zurück zur laufenden Partie, die unverändert bleibt).
+* Platz zum Lesen auf dem Handy: Das Eingabefeld für eigene Fragen erscheint erst nach ✎ und verschwindet nach dem Senden wieder. Der Knopf mit den zwei Pfeilen neben ⇅ verkleinert das Brett auf 260 px, der Chat bekommt dann etwa doppelt so viele Zeilen (iPhone 17: 327 statt 162 px). Die Wahl wird gemerkt (`zlc_set`). Nur im Hochformat bis 599 px Breite, quer und auf dem Tablet bleibt alles wie bisher.
 * „Fazit“ bzw. „Ganze Partie auswerten“: Genauigkeit je Phase, größter Umschwung, genutzte Fehler des Gegners, häufigste Fehlerart. Das rechnet die App selbst, auch ohne Schlüssel; mit Schlüssel deutet die KI diese Angaben in vier Absätzen. Freie Fragen kennen danach auch die ganze Partie, nicht nur die angezeigte Stellung. Phasen: Endspiel ab höchstens 6 Figuren (ohne Könige und Bauern), davor bis Zug 10 Eröffnung, sonst Mittelspiel.
 * Die bis zu 3 schwersten eigenen Fehler jeder Partie kommen einmalig ins Fehler-Training. Importierte Aufgaben haben eine eigene Grenze (60), die 80 Plätze für Aufgaben aus Partien gegen die Engine bleiben unberührt. Ist die Grenze erreicht, weichen die Aufgaben aus den ältesten Partien.
 * Die KI erklärt nur auf Klick, nicht automatisch bei jedem Fehler.
@@ -114,7 +115,7 @@ Gespeichert wird alles im `localStorage` des Browsers:
 | `zlc_prof` | Partien gegen die Engine, Aufgaben mit Lernstand | ja |
 | `zlc_imp` | volle Analysen importierter Partien (40) | ja |
 | `zlc_stat` | Statistik-Eintrag je importierter Partie (500) | ja |
-| `zlc_set` | Einstellungen, Benutzername bei Chess.com | ja |
+| `zlc_set` | Einstellungen, Benutzername bei Chess.com, Brettgröße in der Analyse | ja |
 | `zlc_keys`, `zlc_ai` | API-Schlüssel, Anbieter und Modell | ja |
 | `zuglotse_ai_v1` | mit Zuglotse geteilter Schlüssel (Gemini oder OpenAI) | ja |
 | `zlc_think2_…`, `zlc_reason_…`, `zlc_anthink_…` | gemerkte Denkstufe je Modell | ja |
