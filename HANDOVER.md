@@ -106,13 +106,9 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-0. **Variante 4 aus der 5. Sitzung, noch nicht entschieden:** Antwort als Schritt-Karte unter dem Brett, Fazit als Rundgang durch die Schlüsselmomente (großer Aufwand, erst wenn sich antippbare Züge bewährt haben). Vorlesen mit iPhone-Stimme (klein bis mittel, Notation in Worte übersetzen).
 1. **Google Fonts in der Original-Zuglotse:** gelöst auf dem Branch `claude/schrift-lokal` im Repo `astromatz/zuglotse` (dortiger PR #13), wartet auf Mathias' Merge. Seine übrigen Web-Apps sind darauf nicht geprüft.
-2. Knöpfe im Fehler-Training auf „Engine zuerst“ umstellen.
-3. KI-Erklärung in der laufenden Partie nur auf Klick statt automatisch (spart Anfragen).
-4. Ab einer Stellung gegen die Engine weiterspielen.
-5. Zeitnot auswerten (`%clk` im PGN, wird beim Import noch nicht gespeichert).
-6. KI-Einschätzung zur Statistik.
+
+**Gestrichen am 17.12. (Mathias: „brauchen wir nicht mehr“), nicht wieder vorschlagen:** Schritt-Karte unter dem Brett und Fazit als Rundgang, Vorlesen mit iPhone-Stimme, „Engine zuerst“ im Fehler-Training, KI-Erklärung in der laufenden Partie nur auf Klick, ab einer Stellung gegen die Engine weiterspielen, Zeitnot auswerten, KI-Einschätzung zur Statistik.
 
 Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (stecken in `main`), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
 
