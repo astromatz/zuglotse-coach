@@ -1,8 +1,10 @@
 /* Zuglotse Coach – Anbindung an Google Gemini, OpenAI oder Anthropic (Claude) mit dem eigenen Schlüssel der Nutzer.
    Alle Anfragen gehen direkt vom Browser an den gewählten Anbieter, kein Server dazwischen.
    Schlüssel: je Anbieter in zlc_keys. Gemini- und OpenAI-Schlüssel stehen zusätzlich im gemeinsamen Speicher
-   von Zuglotse (zuglotse_ai_v1), damit man sie nur einmal einträgt. Claude-Schlüssel NIE dort: Zuglotse liest
-   jeden Anbieter außer „openai“ als Gemini und würde den Schlüssel an Google schicken.
+   von Zuglotse (zuglotse_ai_v1), damit man sie nur einmal einträgt. Einen Claude-Schlüssel schreibt der Coach nur dorthin, wenn dort
+   schon einer steht: Zuglotse (Stand main, 17.12.2026) liest jeden Anbieter außer „openai“ als Gemini und würde ihn an Google schicken.
+   Lesen: Einen Claude-Schlüssel aus Zuglotse übernimmt der Coach als Claude-Schlüssel, einen unbekannten Anbieter gar nicht.
+   Bis 17.12.2026 las der Coach selbst jeden Anbieter außer „openai“ als Gemini.
    Rollenverteilung: Die Engine rechnet (index.html), die KI formuliert nur die fertigen Fakten.
    Deshalb ein einziger Aufruf pro Frage, keine Werkzeuge, so wenig Nachdenken wie das Modell erlaubt,
    und als Standard ein Flash-Lite-Modell: Die großen Flash-Modelle brauchten in Messungen (12.12.2026)
@@ -14,6 +16,8 @@
   const STORE_V = 3;                    // v2: Flash-Lite statt gemini-flash-latest; v3: Modelle je Anbieter
   const PROVIDERS = ['gemini', 'openai', 'anthropic'];
   const SHARED = p => p === 'gemini' || p === 'openai';
+  // Anbieter im gemeinsamen Eintrag: ohne Angabe Gemini (ältestes Zuglotse-Format), unbekannt -> null (Schlüssel bleibt unbeachtet)
+  const sharedProvider = z => !z.provider ? 'gemini' : PROVIDERS.includes(z.provider) ? z.provider : null;
   const LABEL = { gemini: 'Google Gemini', openai: 'OpenAI', anthropic: 'Claude' };
   const KEY_URL = { gemini: 'https://aistudio.google.com/apikey', openai: 'https://platform.openai.com/api-keys', anthropic: 'https://platform.claude.com/settings/keys' };
   const KEY_HINT = { gemini: 'AIza…', openai: 'sk-…', anthropic: 'sk-ant-…' };
@@ -36,11 +40,11 @@
     const c = read(COACH_STORE) || {};
     let dirty = false;
     // Schlüssel aus Zuglotse übernehmen (dort evtl. neu eingetragen)
-    const zp = z.provider === 'openai' ? 'openai' : 'gemini';
+    const zp = sharedProvider(z);
     const zk = typeof z.apiKey === 'string' ? z.apiKey.trim() : '';
-    if (zk && keys[zp] !== zk) { keys[zp] = zk; dirty = true }
+    if (zp && zk && keys[zp] !== zk) { keys[zp] = zk; dirty = true }
     let per = c.per && typeof c.per === 'object' ? c.per : null;
-    let provider = PROVIDERS.includes(c.provider) ? c.provider : zp;
+    let provider = PROVIDERS.includes(c.provider) ? c.provider : zp || 'gemini';
     if (c.v !== STORE_V) {
       per = per || {};
       // v1/v2: ein Modell für den einen Anbieter
@@ -68,13 +72,15 @@
     const st = state(), z = read(KEY_STORE) || {};
     if (!apiKey) {
       delete st.keys[provider]; delete st.per[provider];
-      if (SHARED(provider) && (z.provider === 'openai' ? 'openai' : 'gemini') === provider) write(KEY_STORE, null);
+      // auch einen Claude-Schlüssel aus Zuglotse dort löschen, sonst käme er beim nächsten Lesen wieder
+      if (sharedProvider(z) === provider) write(KEY_STORE, null);
       if (st.provider === provider) st.provider = PROVIDERS.find(p => st.keys[p]) || provider;
       store(st); return;
     }
     st.keys[provider] = apiKey; st.per[provider] = { model, choices: choices || [] }; st.provider = provider;
-    // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt
-    if (SHARED(provider)) write(KEY_STORE, { provider, apiKey, model: z.provider === provider && typeof z.model === 'string' ? z.model : '' });
+    // Zuglotse-Modell nur behalten, wenn der Anbieter gleich bleibt. Claude nur, wenn dort schon Claude steht: Dann kennt Zuglotse
+    // Claude, und der alte Eintrag überschriebe sonst beim nächsten Lesen den neuen Schlüssel.
+    if (SHARED(provider) || sharedProvider(z) === provider) write(KEY_STORE, { provider, apiKey, model: z.provider === provider && typeof z.model === 'string' ? z.model : '' });
     store(st);
   }
   /* Auf einen Anbieter umschalten, dessen Schlüssel schon gespeichert ist. */

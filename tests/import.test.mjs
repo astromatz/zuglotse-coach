@@ -350,6 +350,21 @@ try {
     ok(/Dein schwerster Fehler: 4\. d3 \(Matt übersehen\)\. Zum Beispiel: In Zug 4 hattest du Matt in 1 mit Dxf7#, gespielt hast du d3\./.test(fz), 'Rat nennt das ausgelassene Matt');
     await page.close();
   }
+  /* 6. Matt zugelassen, ohne und mit Schlagzug: 2. g4 erlaubt Dh4#, 3… Sf6 erlaubt Dxf7#. Vom 17.12.2026 an stand die Prüfung
+        hinter einem Kommentar und lief nicht mehr: g4 hieß dann „Stellungsfehler“, Sf6 „Drohung übersehen“ */
+  for (const [pgn, san] of [['[White "MeinName"]\n[Black "Gegner"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1', 'g4'],
+    ['[White "Gegner"]\n[Black "MeinName"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0', 'Sf6']]) {
+    const { page } = await setup(browser, { cc: 'MeinName' });
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    await page.fill('#pgnIn', pgn);
+    await page.click('#bPgn');
+    await page.waitForSelector('.app.review');
+    await waitDone(page);
+    const r = await page.evaluate(s => wholeR().mine.find(r => r.san === s), san);
+    ok(r && r.theme === 'matt_zugelassen', `${san} gilt als Matt zugelassen (${r && r.theme})`);
+    await page.close();
+  }
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);

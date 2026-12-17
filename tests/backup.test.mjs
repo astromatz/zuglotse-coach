@@ -82,6 +82,45 @@ ok(/vor 20 Tagen/.test(await page.locator('#remind').innerText()), 'danach erinn
 await page.locator('#bRemindLater').click(); ok(!(await page.locator('#remind').isVisible()), '„Später“ blendet den Hinweis aus');
 fs.unlinkSync(older);
 fs.unlinkSync(file);
+
+/* Speicher voll (er gilt für alle Apps unter astromatz.github.io zusammen): Zuerst weicht die älteste Analyse.
+   Reicht das nicht, erscheint ein Hinweis, und die Sicherung enthält den Stand, der nicht mehr gespeichert werden konnte. */
+await page.close();
+const voll = async imp => {
+  const pg = await ctx.newPage();
+  pg.on('pageerror', e => ok(false, 'Seitenfehler: ' + e.message));
+  await pg.route(u => !u.href.startsWith('http://localhost'), r => r.abort());
+  await pg.addInitScript(imp => {
+    if (sessionStorage.getItem('voll')) return; sessionStorage.setItem('voll', '1'); localStorage.clear();
+    localStorage.setItem('zlc_set', JSON.stringify({ batch: false, pref: 'w' })); localStorage.setItem('zlc_backup_at', String(Date.now()));
+    if (imp) localStorage.setItem('zlc_imp', JSON.stringify(imp));
+    let c = 'x'.repeat(1 << 20), i = 0;  // eine andere App derselben Adresse belegt den Rest
+    while (c.length >= 16) { try { localStorage.setItem('andere_app_' + i++, c) } catch { c = c.slice(0, c.length >> 1) } }
+  }, imp);
+  await pg.goto('http://localhost:8765/index.html');
+  await pg.waitForFunction(() => /Du bist am Zug/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+  await pg.locator('[data-sq=e2]').click(); await pg.locator('[data-sq=e4]').click();
+  await pg.waitForFunction(() => document.querySelectorAll('#strip .m').length >= 2, null, { timeout: 30000 });
+  return pg;
+};
+{
+  const ana = (id, d) => ({ id, d, src: 'pgn', color: 'w', w: { n: 'a' }, b: { n: 'b' }, res: '*', moves: [], ev: null, acc: null, pad: 'y'.repeat(300000) });
+  const pg = await voll({ games: [ana('alt', 1), ana('neu', 2)] });
+  const st = await pg.evaluate(() => [JSON.parse(localStorage.getItem('zlc_imp')).games.map(x => x.id).join(), (JSON.parse(localStorage.getItem('zlc_game')) || {}).moves]);
+  ok(st[0] === 'neu' && st[1] && st[1][0] === 'e2e4' && !(await pg.locator('#full').isVisible()), `älteste Analyse weicht, die Partie ist gespeichert, kein Hinweis (${st[0]})`);
+  await pg.close();
+}
+{
+  const pg = await voll(null);
+  ok(await pg.locator('#full').isVisible() && !(await pg.evaluate(() => localStorage.getItem('zlc_game'))), 'nichts zu räumen: Hinweis „Speicher voll“ erscheint');
+  await pg.screenshot({ path: '/tmp/speicher-voll.png' });
+  const [dl3] = await Promise.all([pg.waitForEvent('download'), pg.locator('#bFull').click()]);
+  await dl3.saveAs(file);
+  const game = JSON.parse(JSON.parse(fs.readFileSync(file, 'utf8')).data.zlc_game);
+  ok(game.moves[0] === 'e2e4', 'Sicherung aus dem Hinweis enthält die nicht gespeicherte Partie');
+  fs.unlinkSync(file);
+  await pg.close();
+}
 await browser.close();
 console.log(fails ? `${fails} Fehler` : 'Alle Tests bestanden');
 process.exit(fails ? 1 : 0);

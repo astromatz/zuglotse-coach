@@ -150,7 +150,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 .sheet h3.sec{font-size:15px;color:var(--fg);font-weight:700;margin:22px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.shead+h3.sec{border:0;padding:0;margin-top:0}
 /* Erinnerung an die Sicherung */
 .remind{display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.3}.remind[hidden]{display:none}.remind span{flex:1}.remind button{flex:none;font-size:13px;min-height:36px;padding:4px 10px}
-.app.train .remind,.app.review .remind{display:none}
+.app.train #remind,.app.review #remind{display:none}
 #bakAsk[hidden]{display:none}#bakAsk ul{margin:4px 0 8px;padding-left:20px;font-size:14px}#bakAsk .col{display:grid;gap:6px}
 /* Statistik */
 #stat .box{height:92dvh}
@@ -175,7 +175,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
 @media (min-width:760px){.sheet{align-items:center}.sheet .box{border-radius:18px}.sheet .box.wide{width:min(900px,94vw)}.sgrid{columns:2;column-gap:12px;margin-top:10px}.sgrid .scard{break-inside:avoid;margin:0 0 10px}}
 </style>
 <script src="chess.js"></script>
-<script src="llm.js?v=11"></script>
+<script src="llm.js?v=12"></script>
 <script src="backup.js?v=2"></script>
 <script src="stats.js?v=1"></script>
 </head><body>
@@ -189,6 +189,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
  </section>
  <section class="coach" aria-label="Coach-Chat">
   <div class="remind" id="remind" hidden><span id="remindTxt"></span><button class="pri" id="bRemind">Sichern</button><button id="bRemindLater">Später</button></div>
+  <div class="remind" id="full" role="alert" hidden><span>Speicher voll: Was du jetzt spielst und lernst, geht beim Schließen der App verloren. Sichere den Stand jetzt.</span><button class="pri" id="bFull">Sichern</button></div>
   <div class="msgs" id="msgs" aria-live="polite"></div>
   <div class="chips" id="chips"></div>
   <form class="ask" id="askForm"><input id="q" type="text" placeholder="Frag deinen Coach …" autocomplete="off" enterkeyhint="send"><button class="pri" id="bSend">Senden</button></form>
@@ -286,7 +287,13 @@ const de=s=>s.replace(/[NBRQ]/g,c=>({N:'S',B:'L',R:'T',Q:'D'})[c]).replace(/O-O/
 const en=s=>String(s).trim().replace(/[!?]+$/,'').replace(/0-0-0/,'O-O-O').replace(/0-0/,'O-O').replace(/[SLTD]/g,c=>({S:'N',L:'B',T:'R',D:'Q'})[c]);
 const colorName=c=>c==='w'?'Weiß':'Schwarz';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+/* Speichern ohne stilles Scheitern. Der Speicher gilt für alle Apps unter astromatz.github.io zusammen. Ist er voll, weicht zuerst die älteste
+   Partie-Analyse (lässt sich neu rechnen, ihr Statistik-Eintrag bleibt). Reicht das nicht, bleibt der Stand in pend: Über dem Chat erscheint
+   ein Hinweis, und die Sicherung nimmt diesen Stand mit. freeSpace wird bei der Partie-Analyse gesetzt. */
+const pend=new Map();let freeSpace=()=>false;
+function put(k,s){for(let n=0;;n++){try{localStorage.setItem(k,s);if(pend.delete(k))syncFull();return true}catch{if(n<50&&freeSpace(k))continue;pend.set(k,s);syncFull();return false}}}
+function syncFull(){$('full').hidden=!pend.size}
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){return put(k,JSON.stringify(v))}};
 
 /* ---------- Einstellungen & Partie-Zustand ---------- */
 const set=Object.assign({pref:'w',elo:600,auto:true,showEval:true,adapt:true,times:false,cc:'',batch:true},store.get('zlc_set',{}));
@@ -422,7 +429,8 @@ function classify(m,aB,aA,fenB,color=S.color,no=null){const s=color==='w'?1:-1;c
   best:b0?b0.san:'',bestUci:b0?b0.move:'',bestLine:b0?b0.line.slice(0,6).join(' '):'',bestNarr:b0?narrate(fenB,b0.pv,6):'',bestSay:b0?say(fenB,b0.pv,5):'',
   reply:r0?r0.san:'',replyLine:r0?r0.line.slice(0,6).join(' '):'',replyNarr:r0?narrate(aA.fen,r0.pv,6):'',replySay:r0?say(aA.fen,r0.pv,5):''}}
 function themeOf(rec,m,aB,aA,color=S.color){if(rec.cls==='best'||rec.cls==='gut')return null;const s=color==='w'?1:-1;
- if(rec.cls==='chance'||rec.mate&&rec.mate<=3)return'matt_verpasst';  // kurzes Matt ausgelassen zählt als Matt übersehen, auch wenn der Zug zusätzlich etwas einstelltif(isMate(rec.after)&&s*rec.after<0)return'matt_zugelassen';
+ if(rec.cls==='chance'||rec.mate&&rec.mate<=3)return'matt_verpasst';  // kurzes Matt ausgelassen zählt als Matt übersehen, auch wenn der Zug zusätzlich etwas einstellt
+ if(isMate(rec.after)&&s*rec.after<0)return'matt_zugelassen';  // eigene Zeile: hinter dem Kommentar oben lief diese Prüfung vom 17.12.2026 an nicht mehr
  const r0=aA.cands[0];if(r0){const rm=new Chess(aA.fen).move({from:r0.move.slice(0,2),to:r0.move.slice(2,4),promotion:r0.move[4]});
   if(rm&&rm.captured){if(rm.to===m.to)return'figur_eingestellt';const B0=grid(rec.fenB);const x='abcdefgh'.indexOf(rm.to[0]),y=8-+rm.to[1];return attackers(B0,x,y,color!=='w').length?'drohung_uebersehen':'figur_eingestellt'}}
  const b0=aB.cands[0];if(b0){const t=new Chess(rec.fenB);const m0=material(rec.fenB);let first=null;for(const u of b0.pv.slice(0,4)){const r=t.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!r)break;if(!first)first=r}
@@ -739,8 +747,10 @@ const IMP_MAX=40,FLAG=new Set(['patzer','fehler','chance']),FIX=new Set(['patzer
 const imp=Object.assign({games:[]},store.get('zlc_imp',{}));if(!Array.isArray(imp.games))imp.games=[];
 let impT=null,ccList=null,ccAt=0,ccGen=0,ccErr=false;
 function saveImp(now){if(!now){if(!impT)impT=setTimeout(()=>saveImp(true),1500);return}clearTimeout(impT);impT=null;
- for(;;){try{localStorage.setItem('zlc_imp',JSON.stringify(imp));return}catch{if(imp.games.length<=1||!dropOldest())return}}}
+ while(!put('zlc_imp',JSON.stringify(imp)))if(imp.games.length<=1||!dropOldest())return}
 function dropOldest(keep){let k=-1;imp.games.forEach((x,i)=>{if(x!==keep&&(!R||x!==R.rec)&&(k<0||(x.d||0)<(imp.games[k].d||0)))k=i});if(k<0)return false;imp.games.splice(k,1);return true}
+// Speicher voll beim Sichern von Partie, Fortschritt oder Statistik: die älteste Analyse weicht, nie Fortschritt
+freeSpace=k=>{if(k==='zlc_imp'||!dropOldest())return false;saveImp(true);return true};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&impT)saveImp(true)});
 const noOf=fen=>{const f=fen.split(' ');return f[5]+(f[1]==='w'?'.':'…')};
 const posLabel=i=>i?`${noOf(R.fens[i-1])} ${de(R.mv[i-1].san)}`:'der Startstellung';
@@ -1175,15 +1185,17 @@ const bakAge=()=>{const t=ZLBAK.last(localStorage);if(!t)return'Auf diesem Gerä
 function syncBak(){$('bakNote').textContent=bakAge()+(bak.since?` Speicher dieses Geräts seit ${new Date(bak.since).toLocaleDateString('de-DE')}${bak.persisted===true?' · dauerhaft':bak.persisted===false?' · kann vom System gelöscht werden':''}. Safari und die Home-Screen-App speichern getrennt.`:'')}
 // Mit gespeichertem Schlüssel oder Fortschritt den Browser bitten, nichts automatisch zu löschen.
 if(ZLLM.load().apiKey||P.games.length||localStorage.getItem('zlc_imp'))ZLBAK.persist().then(v=>{bak.persisted=v;syncBak()});
+// Stand, der wegen vollen Speichers nicht geschrieben werden konnte (pend), kommt mit in die Datei
+const withPend=()=>{const ks=[...new Set([...Object.keys(localStorage),...pend.keys()])];return{length:ks.length,key:i=>ks[i],getItem:k=>pend.has(k)?pend.get(k):localStorage.getItem(k)}};
 async function doBackup(){if(impT)saveImp(true);  // noch nicht geschriebene Analysen mitnehmen
- try{const r=await ZLBAK.share(ZLBAK.create(localStorage));if(r==='cancelled')return false;ZLBAK.done(localStorage);syncRemind();syncBak();
+ try{const r=await ZLBAK.share(ZLBAK.create(pend.size?withPend():localStorage));if(r==='cancelled')return false;ZLBAK.done(localStorage);syncRemind();syncBak();
   $('bakNote').textContent=r==='downloaded'?'Sicherung heruntergeladen.':'Sicherung übergeben. Am iPhone: „In Dateien sichern“.';return true}
  catch(e){console.error('Sicherung fehlgeschlagen:',e);$('bakNote').textContent='Die Sicherung konnte nicht erstellt werden.';return false}}
 $('bBackup').onclick=doBackup;
 /* Erinnerung über dem Chat, wenn die letzte Sicherung 14 Tage alt ist */
 function syncRemind(){const r=ZLBAK.remind(localStorage,P.games.length+ST.games.length);$('remind').hidden=!r;
  if(r)$('remindTxt').textContent=r.days==null?'Noch keine Sicherung vermerkt. iOS kann deine Daten löschen.':`Letzte Sicherung vor ${r.days} Tagen.`}
-$('bRemind').onclick=doBackup;$('bRemindLater').onclick=()=>{ZLBAK.later(localStorage);syncRemind()};
+$('bRemind').onclick=doBackup;$('bFull').onclick=doBackup;$('bRemindLater').onclick=()=>{ZLBAK.later(localStorage);syncRemind()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRemind()});syncRemind();
 /* Wiederherstellen: erst fragen, wenn dabei neuere Daten verloren gingen */
 function restore(text){clearTimeout(impT);impT=null;bat.halt=true;/* keine verzögerte Speicherung überschreibt die Sicherung */
