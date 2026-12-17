@@ -332,6 +332,24 @@ try {
     ok(true, 'Einfügen von Hand startet die Analyse ohne weiteren Tipp');
     await page.close();
   }
+  /* 5. Matt übersehen: 4. d3 lässt Dxf7# aus und stellt zugleich die Dame ein. Der Rat soll das Matt nennen, nicht „Drohung übersehen“ */
+  {
+    const { page } = await setup(browser, { cc: 'MeinName' });
+    await page.click('#bImp');
+    await page.locator('#segImp button', { hasText: 'PGN' }).click();
+    await page.fill('#pgnIn', '[White "MeinName"]\n[Black "Gegner"]\n[Result "0-1"]\n\n1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. d3 Nxh5 0-1');
+    await page.click('#bPgn');
+    await page.waitForSelector('.app.review');
+    await waitDone(page);
+    const d3 = await page.evaluate(() => wholeR().mine.find(r => r.san === 'd3'));
+    ok(d3 && d3.theme === 'matt_verpasst' && d3.mate === 1, `4. d3 gilt als Matt übersehen (${d3 && d3.theme}, Matt in ${d3 && d3.mate})`);
+    await chip(page, 'Fazit');
+    await page.waitForFunction(() => /Ganze Partie:/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 20000 });
+    const fz = await page.locator('.msg.coach').last().innerText();
+    console.log('Rat:', fz.slice(fz.indexOf('Dein ')));
+    ok(/Dein schwerster Fehler: 4\. d3 \(Matt übersehen\)\. Zum Beispiel: In Zug 4 hattest du Matt in 1 mit Dxf7#, gespielt hast du d3\./.test(fz), 'Rat nennt das ausgelassene Matt');
+    await page.close();
+  }
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);

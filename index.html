@@ -422,7 +422,7 @@ function classify(m,aB,aA,fenB,color=S.color,no=null){const s=color==='w'?1:-1;c
   best:b0?b0.san:'',bestUci:b0?b0.move:'',bestLine:b0?b0.line.slice(0,6).join(' '):'',bestNarr:b0?narrate(fenB,b0.pv,6):'',bestSay:b0?say(fenB,b0.pv,5):'',
   reply:r0?r0.san:'',replyLine:r0?r0.line.slice(0,6).join(' '):'',replyNarr:r0?narrate(aA.fen,r0.pv,6):'',replySay:r0?say(aA.fen,r0.pv,5):''}}
 function themeOf(rec,m,aB,aA,color=S.color){if(rec.cls==='best'||rec.cls==='gut')return null;const s=color==='w'?1:-1;
- if(rec.cls==='chance')return'matt_verpasst';if(isMate(rec.after)&&s*rec.after<0)return'matt_zugelassen';
+ if(rec.cls==='chance'||rec.mate&&rec.mate<=3)return'matt_verpasst';  // kurzes Matt ausgelassen zählt als Matt übersehen, auch wenn der Zug zusätzlich etwas einstelltif(isMate(rec.after)&&s*rec.after<0)return'matt_zugelassen';
  const r0=aA.cands[0];if(r0){const rm=new Chess(aA.fen).move({from:r0.move.slice(0,2),to:r0.move.slice(2,4),promotion:r0.move[4]});
   if(rm&&rm.captured){if(rm.to===m.to)return'figur_eingestellt';const B0=grid(rec.fenB);const x='abcdefgh'.indexOf(rm.to[0]),y=8-+rm.to[1];return attackers(B0,x,y,color!=='w').length?'drohung_uebersehen':'figur_eingestellt'}}
  const b0=aB.cands[0];if(b0){const t=new Chess(rec.fenB);const m0=material(rec.fenB);let first=null;for(const u of b0.pv.slice(0,4)){const r=t.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!r)break;if(!first)first=r}
