@@ -3,7 +3,7 @@
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `b6428ba` (PR #19 Matt übersehen). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (seit der 5. Sitzung nur `index.html` geändert).
+- `main` = `c5f4b62` (PR #20 README-Nachtrag, davor PR #19 Matt übersehen). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (seit der 5. Sitzung nur `index.html` geändert).
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
 
 ## Erledigt in der 7. Sitzung (17.12.)
@@ -110,7 +110,7 @@ Keine. Google Fonts in der Original-Zuglotse ist erledigt (`astromatz/zuglotse` 
 
 **Gestrichen am 17.12. (Mathias: „brauchen wir nicht mehr“), nicht wieder vorschlagen:** Schritt-Karte unter dem Brett und Fazit als Rundgang, Vorlesen mit iPhone-Stimme, „Engine zuerst“ im Fehler-Training, KI-Erklärung in der laufenden Partie nur auf Klick, ab einer Stellung gegen die Engine weiterspielen, Zeitnot auswerten, KI-Einschätzung zur Statistik.
 
-Alte Branches: Die Cloud-Sitzung darf keine Branches löschen (Proxy verweigert API und `git push --delete`), das macht Mathias. Löschbar: `claude/coach-pgn-knoepfe`, `claude/dreamy-edison-v5jrbi` (stecken in `main`). `claude/relaxed-edison-vwco18` und `claude/readme-zuege` erst nach Merge von PR #20 (bringt den fehlenden README-Satz zu antippbaren Zügen nach `main`). Prüfen, ob PR #20 gemergt ist.
+Branches: Außer `main` und `claude/handover` gibt es keine (am 17.12. aufgeräumt). Die Cloud-Sitzung darf keine Branches löschen, das macht Mathias.
 
 ## Testen
 Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 17.12. (7. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
