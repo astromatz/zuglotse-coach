@@ -31,7 +31,9 @@ Die Schwester-App zum Aufbauen, Fotografieren und Analysieren von Stellungen ist
 Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) mit dem eigenen API-Schlüssel der Nutzerin oder des Nutzers (Einstellungen ⚙︎ → KI-Coach). Die Kosten trägt also, wer den Schlüssel einträgt.
 
 * Die Schlüssel liegen nur im Browser (`localStorage`, Eintrag `zlc_keys`, einer je Anbieter) und gehen direkt an den gewählten Anbieter, an keinen anderen Server. Sind mehrere Schlüssel gespeichert, schaltet ein Tipp auf den Anbieter in den Einstellungen um.
-* Zuglotse und Zuglotse Coach liegen unter derselben Adresse `astromatz.github.io`. Gemini- und OpenAI-Schlüssel teilen sie sich (`zuglotse_ai_v1`): Wer ihn in einer App einträgt, hat ihn in beiden. Das Modell wählt jede App für sich. Der Claude-Schlüssel bleibt nur im Coach, weil Zuglotse Claude nicht kennt.
+* Zuglotse und Zuglotse Coach liegen unter derselben Adresse `astromatz.github.io`. Gemini- und OpenAI-Schlüssel teilen sie sich (`zuglotse_ai_v1`): Wer ihn in einer App einträgt, hat ihn in beiden. Das Modell wählt jede App für sich.
+* Claude-Schlüssel: Der Coach schreibt ihn nur dann in `zuglotse_ai_v1`, wenn dort schon ein Claude-Schlüssel steht. Zuglotse auf `main` (Stand 17.12.2026) liest jeden Anbieter außer „openai“ als Gemini und schickte einen Claude-Schlüssel sonst an Google. Steht dort ein Claude-Schlüssel aus Zuglotse, übernimmt der Coach ihn als Claude-Schlüssel; einen unbekannten Anbieter übernimmt er nicht. Wer einen geteilten Schlüssel im Coach löscht, löscht ihn auch für Zuglotse.
+* Alle Apps unter `astromatz.github.io` teilen sich den Browser-Speicher. Jede von ihnen und jedes Skript, das sie laden, könnte die Schlüssel lesen. Der wirksame Schutz ist das Ausgabenlimit beim Anbieter.
 * Anleitung zum Schlüssel: in den Einstellungen unter „Wie komme ich an einen Schlüssel?“. Kostenlos geht es nur mit Gemini, OpenAI und Claude brauchen Guthaben.
 * Empfehlung: beim Anbieter ein Ausgabenlimit setzen und den Schlüssel auf fremden Geräten wieder löschen.
 * Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s; bei OpenAI `gpt-4.1-mini`, bei Claude `claude-haiku-5-5`; beide am 12.12. live mit echtem Schlüssel getestet und ebenfalls schnell). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
@@ -46,6 +48,7 @@ iOS kann den Speicher einer Home-Screen-App komplett löschen. Dann sind Schlüs
 * **Erinnerung**: Über dem Chat erscheint ein Hinweis, wenn die letzte Sicherung 14 Tage alt ist oder es ab 3 ausgewerteten Partien noch keine gibt. „Später“ verschiebt ihn um 3 Tage. Das Datum gilt als gesetzt, sobald die Datei übergeben wurde; ob sie wirklich in „Dateien“ liegt, kann der Coach nicht sehen.
 * Darunter steht, seit wann der Speicher auf diesem Gerät besteht (`zlc_storage_since`). Springt das Datum auf heute, hat das System gelöscht.
 * Mit gespeichertem Schlüssel oder Fortschritt bittet der Coach per `navigator.storage.persist()` um dauerhaften Speicher. Ob iOS das gewährt, entscheidet iOS.
+* **Speicher voll**: Der Speicher von etwa 5 MB gilt für alle Apps unter `astromatz.github.io` zusammen. Passt etwas nicht mehr hinein, weicht zuerst die älteste Partie-Analyse (ihr Statistik-Eintrag und ihre Aufgaben bleiben, die Analyse lässt sich neu rechnen). Reicht das nicht, erscheint über dem Chat „Speicher voll“ mit dem Knopf „Sichern“; die Datei enthält dann auch den Stand, der nicht mehr gespeichert werden konnte. Früher scheiterte das Speichern ohne Meldung, nach dem Neuladen fehlten Züge und Lernstand.
 * Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`, also auch Analysen, Statistik und Lernstand. Nicht in der Datei stehen Angaben, die nur zum Gerät gehören (siehe Tabelle unter „Technik“). Code in `backup.js`.
 
 ## Partie-Analyse
@@ -63,7 +66,7 @@ Lupe oben rechts. Beim ersten Mal den Benutzernamen bei Chess.com eintragen, dan
 * War dieselbe Fehlerart in den letzten 3 ausgewerteten Partien (nach Partiedatum, aus `zlc_stat`) jedes Mal die häufigste, sagt das Fazit das offen und bietet einen Knopf, der nur Aufgaben dieser Art im Fehler-Training startet (wenn welche fällig sind).
 * Die bis zu 3 schwersten eigenen Fehler jeder Partie kommen einmalig ins Fehler-Training. Importierte Aufgaben haben eine eigene Grenze (60), die 80 Plätze für Aufgaben aus Partien gegen die Engine bleiben unberührt. Ist die Grenze erreicht, weichen die Aufgaben aus den ältesten Partien.
 * Die KI erklärt nur auf Klick, nicht automatisch bei jedem Fehler.
-* Gespeichert werden bis zu 40 Analysen (`localStorage`, Eintrag `zlc_imp`, je Partie etwa 4–10 KB); erneutes Öffnen geht ohne neue Rechnung. Der Benutzername steht in `zlc_set`.
+* Gespeichert werden bis zu 40 Analysen (`localStorage`, Eintrag `zlc_imp`, je Partie etwa 15 000 Zeichen bei 60 Halbzügen bis 35 000 bei 140, gemessen am 17.12.2026; 40 Analysen belegen also rund 1 Mio. Zeichen); erneutes Öffnen geht ohne neue Rechnung. Der Benutzername steht in `zlc_set`.
 * Nicht unterstützt: Chess960 und andere Varianten, Partie-Links (dafür gibt es keine dokumentierte Schnittstelle).
 * Die Urteile können von der Analyse bei Chess.com abweichen, weil eine andere Engine-Tiefe rechnet.
 
@@ -143,6 +146,12 @@ node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen
 node tests/stat.test.mjs     # Statistik, automatische Analyse
 node tests/backup.test.mjs   # Sicherung: Sichern, Wiederherstellen, Erinnerung, Rückfrage
 ```
+
+## Offene Punkte
+
+* Fehlerart „Matt zugelassen“: Vom 17.12.2026, 16:32 Uhr, bis zum Einspielen der Korrektur wurde sie nicht vergeben, solche Züge hießen „Stellungsfehler“ oder „Drohung übersehen“. Partien aus dieser Zeit: einmal die Analyse öffnen (Lupe), dann wird ihr Statistik-Eintrag neu berechnet. Bereits angelegte Übungsaufgaben behalten die alte Fehlerart.
+* Zuglotse bekommt Claude: Dort muss das Lesen von `zuglotse_ai_v1` (`app/_components/chess-app.tsx`, Zeile `key?.provider === 'openai' ? 'openai' : 'gemini'`) Claude erkennen, sonst schickt Zuglotse den eigenen Claude-Schlüssel an Google. Der Coach ist darauf vorbereitet (siehe „Was ohne und was mit KI-Schlüssel geht“).
+* Die Schlüssel liegen im gemeinsamen Speicher aller Apps unter `astromatz.github.io`. Ganz trennen ließe sich das nur mit einer eigenen Adresse (Domain) für die Apps mit Schlüsseln.
 
 ## Hosting auf GitHub Pages
 

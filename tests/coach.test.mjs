@@ -193,6 +193,36 @@ try {
     ok(r3.after.provider !== 'openai' && r3.after.apiKey && r3.claudeKey === 'sk-ant-test' && r3.sharedAfter === null, `OpenAI gelöscht: Coach nutzt ${r3.after.provider}, Claude-Schlüssel bleibt`);
     await page.close();
   }
+  /* 6. Gemeinsamer Eintrag mit Zuglotse (zuglotse_ai_v1): Ein Claude-Schlüssel bleibt Claude-Schlüssel und geht nie an Google,
+        ein unbekannter Anbieter wird nicht übernommen (bis 17.12.2026 las der Coach jeden Anbieter außer „openai“ als Gemini) */
+  {
+    const page = await browser.newPage(), google = [], an = [];
+    const anSse = t => [{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }, { type: 'message_stop' }].map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+    await page.route('https://generativelanguage.googleapis.com/**', r => { google.push(r.request().headers()['x-goog-api-key'] || ''); r.abort() });
+    await page.route('https://api.anthropic.com/**', r => { an.push(r.request().headers()['x-api-key']); r.fulfill({ contentType: 'text/event-stream', body: anSse('Hallo von Claude') }) });
+    await page.route('http://localhost:8765/leer.html', r => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><meta charset="utf-8"><title>leer</title>' }));
+    await page.goto('http://localhost:8765/leer.html');
+    await page.addScriptTag({ url: '/llm.js?v=test6' });
+    const r = await page.evaluate(async () => {
+      const Z = window.ZLLM, out = {}, zl = v => { localStorage.clear(); localStorage.setItem('zuglotse_ai_v1', JSON.stringify(v)) };
+      zl({ provider: 'anthropic', apiKey: 'sk-ant-zl', model: '' });
+      out.a = Z.load(); out.aGem = Z.keyFor('gemini'); try { out.s = (await Z.makeSample()('Hallo', {})).text } catch (e) { out.s = 'Fehler: ' + e.message }
+      Z.save('anthropic', 'sk-ant-neu', 'claude-haiku-5-5', []); out.neu = Z.keyFor('anthropic'); out.slotNeu = JSON.parse(localStorage.getItem('zuglotse_ai_v1'));
+      Z.save('anthropic', '', ''); out.del = Z.keyFor('anthropic'); out.slotDel = localStorage.getItem('zuglotse_ai_v1');
+      zl({ provider: 'gemini', apiKey: 'AIza-zl', model: '' }); Z.save('anthropic', 'sk-ant-coach', 'claude-haiku-5-5', []); out.slotGem = JSON.parse(localStorage.getItem('zuglotse_ai_v1'));
+      zl({ provider: 'mistral', apiKey: 'fremd', model: '' }); out.m = Z.load(); out.mAll = Z.PROVIDERS.map(p => Z.keyFor(p)).join('');
+      zl({ apiKey: 'AIza-alt' }); out.old = Z.load();
+      return out;
+    });
+    ok(r.a.provider === 'anthropic' && r.a.apiKey === 'sk-ant-zl' && !r.aGem, 'Claude-Schlüssel aus Zuglotse wird Claude-Schlüssel, nicht Gemini-Schlüssel');
+    ok(r.s === 'Hallo von Claude' && an[0] === 'sk-ant-zl' && !google.length, `Frage geht an Claude, keine Anfrage an Google (${google.length})`);
+    ok(r.neu === 'sk-ant-neu' && r.slotNeu.provider === 'anthropic' && r.slotNeu.apiKey === 'sk-ant-neu', 'neuer Claude-Schlüssel gilt auch in Zuglotse, wenn dort schon Claude steht');
+    ok(!r.del && r.slotDel === null, 'gelöschter Claude-Schlüssel kommt nicht aus Zuglotse zurück');
+    ok(r.slotGem.provider === 'gemini' && r.slotGem.apiKey === 'AIza-zl', 'steht in Zuglotse Gemini, landet der Claude-Schlüssel nicht dort');
+    ok(!r.m.apiKey && !r.mAll, 'unbekannter Anbieter aus Zuglotse wird nicht übernommen');
+    ok(r.old.provider === 'gemini' && r.old.apiKey === 'AIza-alt', 'altes Zuglotse-Format ohne Anbieter gilt weiter als Gemini');
+    await page.close();
+  }
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Fehler` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);
