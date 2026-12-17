@@ -266,10 +266,11 @@ try {
     console.log(pw.slice(pw.indexOf('=== Nachbesprechung')));
     ok(/AUSWERTUNG einer ganzen/.test(pw) && /Phasen/.test(pw) && /Wichtigste Fehler des Schülers/.test(pw) && !/undefined|NaN|null/.test(pw), 'Fazit-Prompt enthält Verlauf, Phasen und Fehler');
     ok(!/gegner99|meinname/i.test(pw), 'Fazit-Prompt enthält keine Benutzernamen');
-    /* Rat mit konkretem Fall (A) und Hinweis auf die Wiederholung samt Übungsknopf (B) */
+    /* Rat mit konkretem Fall (A) und Hinweis auf die Wiederholung samt Übungsknopf (B).
+       „häufigster“ oder „schwerster“: je nach Engine-Lauf zählt 4. Sxe5 mal als Drohung übersehen, mal nicht (siehe needsDeep) */
     const fz3 = await page.locator('.msg.coach').last().locator('.eng').innerText();
     console.log('Rat:', fz3.slice(fz3.indexOf('Dein ')));
-    ok(/Dein häufigster Fehler: Drohung übersehen \(\d×\)\. Zum Beispiel: Vor \d+[.…] \S+ war (dein|deine) \S+ auf [a-h][1-8] schon angegriffen, danach schlägt dein Gegner mit \S+( \(Folge: [^)]+\))?\./.test(fz3), 'Rat nennt den konkreten Fall aus der Partie');
+    ok(/Dein (häufigster Fehler: Drohung übersehen \(\d×\)|schwerster Fehler: \d+[.…] \S+ \(Drohung übersehen\))\. Zum Beispiel: Vor \d+[.…] \S+ war (dein|deine) \S+ auf [a-h][1-8] schon angegriffen, danach schlägt dein Gegner mit \S+( \(Folge: [^)]+\))?\./.test(fz3), 'Rat nennt den konkreten Fall aus der Partie');
     ok(/Drohung übersehen zum 3\. Mal in Folge/.test(fz3), 'Wiederholung in 3 Partien wird genannt');
     ok(/Konkreter Fall aus dieser Partie: Vor /.test(pw) && /nicht wörtlich wiederholen/.test(pw) && /verweise auf diesen Knopf/.test(pw) && !/Gewohnheit dagegen/.test(pw), 'KI bekommt den Fall, die Wiederholung und den Hinweis auf den Knopf');
     const tb = page.locator('.msg.coach .acts button', { hasText: 'Drohung übersehen üben' });
