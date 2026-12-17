@@ -106,7 +106,7 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-Keine. Google Fonts in der Original-Zuglotse ist erledigt (`astromatz/zuglotse` PR #13 am 16.12. gemergt, Branch gelöscht). Seine übrigen Web-Apps sind darauf nicht geprüft.
+Keine. Google Fonts in der Original-Zuglotse ist erledigt (`astromatz/zuglotse` PR #13 am 16.12. gemergt, Branch gelöscht). Seine übrigen Web-Apps hat Mathias am 17.12. nach eigener Aussage geprüft und angepasst (von hier aus nicht nachgesehen).
 
 **Gestrichen am 17.12. (Mathias: „brauchen wir nicht mehr“), nicht wieder vorschlagen:** Schritt-Karte unter dem Brett und Fazit als Rundgang, Vorlesen mit iPhone-Stimme, „Engine zuerst“ im Fehler-Training, KI-Erklärung in der laufenden Partie nur auf Klick, ab einer Stellung gegen die Engine weiterspielen, Zeitnot auswerten, KI-Einschätzung zur Statistik.
 
