@@ -78,7 +78,8 @@ Zielscheibe oben rechts. Die Aufgaben sind Stellungen aus eigenen Partien, in de
 
 Balken oben rechts. Zwei Reiter: „Meine Partien“ (Chess.com und PGN) und „Gegen die Engine“. Die beiden werden nicht vermischt, weil die Engine anders spielt als Menschen.
 
-* Oben steht immer eine Empfehlung: die häufigste Fehlerart der gewählten Partien, mit Merksatz und einem Knopf, der nur passende Aufgaben aus dem Fehler-Training startet.
+* „Gegen die Engine“ zählt nur Aufgaben aus Engine-Partien, auch beim Start des Fehler-Trainings von dort; fällige Aufgaben aus Importen stehen darunter als Hinweis. Abgebrochene Partien (ab 5 eigenen Zügen) sind eigens ausgewiesen. „Engine-Fortschritt löschen“ lässt importierte Aufgaben und ihren Lernstand stehen.
+* Oben steht unter „Meine Partien“ immer eine Empfehlung: die häufigste Fehlerart der gewählten Partien, mit Merksatz und einem Knopf, der nur passende Aufgaben aus dem Fehler-Training startet.
 * Taktik-Bilanz: grobe Fehler nach Art, bestrafte Fehler des Gegners, gefundene Matts in 1 bis 3, gewonnene Gewinnstellungen.
 * Spielphasen: grobe Fehler je 10 eigene Züge. „Schwächste“ erst ab 20 Zügen je Phase und 20 % Abstand.
 * Eröffnungen: Bilanz und Stellung nach Zug 10, je Farbe, immer aus allen Partien. Erkannt wird über die Stellung, also auch bei Zugumstellung; die Liste steht in `stats.js`.

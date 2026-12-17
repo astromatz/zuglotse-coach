@@ -99,6 +99,45 @@ try {
     ok(await page.locator('#bNew').isVisible() && await page.locator('#sheet #prog').count() === 0, 'Einstellungen: „Neue Partie“ oben, Fortschritt umgezogen');
     await page.close();
   }
+  /* 4. Engine-Reiter: Abbruch sichtbar, Aufgaben nach Herkunft getrennt, Löschen lässt Importe stehen */
+  {
+    const eg = (gid, res, acc) => ({ gid, d: gid, res, color: 'w', elo: 600, acc, n: 20, best: 5, c: { patzer: 1, fehler: 0, ungenau: 0, chance: 0 }, th: { drohung_uebersehen: 2 }, undos: 0 });
+    const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 2 ';
+    const pz = (id, imp) => ({ id, gid: imp ? 'x' : 1, color: 'w', ...(imp ? { imp: 1, gd: id } : {}), fen: FEN.replace('- 2 ', `- ${id} `) + '4', no: '4.', best: 'h5f7', bestSan: 'Dxf7#', bestV: 99900, line: '', lineSan: '', played: imp ? 'Importzug' : 'Enginezug', reply: '', replySan: '', theme: 'matt_verpasst', box: imp ? 4 : 0, due: 1 });
+    const prof = { games: [eg(1, 'sieg', 80), eg(2, 'abbruch', 85), eg(3, 'sieg', 91)], puzzles: [pz(1, 1), pz(2, 1), pz(3, 0)], learned: 5, learnedImp: 2 };
+    const page = await open({ zlc_prof: prof });
+    const tab = async () => { await page.click('#bStat'); await page.locator('#segStat button', { hasText: 'Engine' }).click() };
+    await tab();
+    const t = (await page.locator('#prog').innerText()).replace(/\s+/g, ' ');
+    ok(/3 Partien · 2 S, 0 R, 0 N, 1 abgebrochen/.test(t), 'abgebrochene Partie wird ausgewiesen');
+    ok(/1 Aufgabe fällig · 3 gelernt/.test(t) && /\(1 fällig\)/.test(await page.locator('#bTrain2').innerText()), 'Aufgaben und Lernstand zählen nur Engine-Partien');
+    ok(/2 Aufgaben aus importierten/.test(await page.locator('#engImp').innerText()), 'fällige importierte Aufgaben stehen als Hinweis darunter');
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'kein seitliches Scrollen bei 390 px');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await page.click('#bTrain2');
+    const chat = page.locator('.msg.coach', { hasText: 'Aufgabe 1 von' });
+    ok(/Aufgabe 1 von 1/.test(await chat.innerText()) && /Enginezug/.test(await chat.innerText()), 'Training von hier enthält nur die Engine-Aufgabe');
+    await page.click('#bTrain');
+    // Zielscheibe: alle drei; Importaufgabe in Fach 4 auf Anhieb gelöst -> als importiert gelernt
+    await page.click('#bTrain');
+    ok(/Aufgabe 1 von 3/.test(await page.locator('.msg.coach', { hasText: 'Aufgabe 1 von' }).last().innerText()), 'Zielscheibe mischt weiter beide');
+    for (let i = 0; i < 2; i++) {
+      await page.locator('[data-sq=h5]').click(); await page.locator('[data-sq=f7]').click();
+      await page.locator('button', { hasText: 'Nächste Aufgabe' }).last().click({ timeout: 20000 });
+    }
+    await page.click('#bTrain');
+    let p = await get(page, 'zlc_prof');
+    ok(p.learned === 6 && p.learnedImp === 3 && p.puzzles.length === 2, 'gelernte Importaufgabe wird getrennt gezählt');
+    await tab();
+    await page.click('#bReset');
+    ok((await get(page, 'zlc_prof')).games.length === 3, 'erster Tipp löscht noch nichts');
+    await page.click('#bReset');
+    p = await get(page, 'zlc_prof');
+    ok(p.games.length === 0 && p.puzzles.length === 1 && p.puzzles[0].imp === 1 && p.learned === 3, 'Löschen entfernt nur Engine-Daten, Importe und ihr Lernstand bleiben');
+    await page.reload(); await tab();
+    ok(/Noch keine Partie gegen die Engine/.test(await page.locator('#prog').innerText()) && await page.locator('#bTrain2').isDisabled() && /ist 1 Aufgabe aus/.test(await page.locator('#engImp').innerText()), 'nach Neuladen leer, Hinweis auf Importe bleibt');
+    await page.close();
+  }
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);

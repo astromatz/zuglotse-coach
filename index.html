@@ -268,7 +268,8 @@ input[type=range]{width:100%;accent-color:var(--accent);height:32px}
   <p class="note">Deine Partien hier in der App gegen Stockfish. Sie zählen nicht zu „Meine Partien“, weil die Engine anders spielt als Menschen.</p>
   <div class="prog" id="prog" style="margin-top:10px"></div>
   <div class="row" style="margin-top:12px"><button class="pri" id="bTrain2">Fehler-Training starten</button></div>
-  <button class="linkbtn" id="bReset">Fortschritt löschen</button>
+  <p class="note" id="engImp" hidden></p>
+  <button class="linkbtn" id="bReset">Engine-Fortschritt löschen</button>
  </div>
 </div></div>
 <script>
@@ -460,6 +461,7 @@ function finish(t){S.over=t;thinking=false;render();sys('Partie beendet: '+t+'.'
 function themeCounts(k){const th={};for(const x of P.games.slice(-k))for(const[t,c]of Object.entries(x.th||{}))th[t]=(th[t]||0)+c;return th}
 function focus(){const top=Object.entries(themeCounts(8)).filter(([t])=>THEMES[t]).sort((a,b)=>b[1]-a[1])[0];return top?{key:top[0],label:THEMES[top[0]][0],tip:THEMES[top[0]][1],count:top[1]}:null}
 const due=()=>P.puzzles.filter(p=>p.due<=Date.now());
+const ownPuz=p=>!p.imp;  // Aufgabe aus einer Partie gegen die Engine, nicht aus einem Import
 function recordGame(res){const L=S.log;const c={patzer:0,fehler:0,ungenau:0,chance:0},th={};let best=0;
  for(const e of L){if(c[e.cls]!=null)c[e.cls]++;if(e.cls==='best')best++;if(e.theme)th[e.theme]=(th[e.theme]||0)+1}
  const e={gid:S.gid,d:Date.now(),res,color:S.color,elo:set.elo,acc:L.length?Math.round(L.reduce((s,x)=>s+x.acc,0)/L.length):null,n:L.length,best,c,th,undos:S.undos||0};
@@ -714,7 +716,7 @@ function tsay(text,done){if(done)for(const x of S.chat)if(x.acts)x.used=true;pus
 function tact(k){if(mode==='review'){if(String(k).startsWith('go:'))goTo(+k.slice(3));else if(k==='whole')askWhole();
   else if(String(k).startsWith('th:')){if(asking){flash('Einen Moment, der Coach schreibt noch …');return}startTraining(practice('th',k.slice(3)))}return}if(mode!=='train')return;if(k==='next'&&T.i+1<T.list.length){T.i++;loadPuzzle()}else endTraining()}
 function settle(p,ok){T.solved=true;T.done++;if(ok&&T.tries===0){T.ok++;p.box++}else p.box=ok?Math.max(1,p.box):0;
- if(p.box>=5){P.puzzles=P.puzzles.filter(x=>x!==p);P.learned=(P.learned||0)+1}else p.due=Date.now()+Math.max(1,BOXDAYS[p.box])*864e5-36e5;saveProf()}
+ if(p.box>=5){P.puzzles=P.puzzles.filter(x=>x!==p);P.learned=(P.learned||0)+1;if(p.imp)P.learnedImp=(P.learnedImp||0)+1}else p.due=Date.now()+Math.max(1,BOXDAYS[p.box])*864e5-36e5;saveProf()}
 async function trainMove(from,to,pr){const p=T.list[T.i];if(T.solved)return;const m=g.move({from,to,promotion:pr});if(!m)return;lastMv=m;sel=null;legal=[];thinking=true;render();const my=gen;
  const uci=m.from+m.to+(m.promotion||'');let ok=uci===p.best,a=null;const s=p.color==='w'?1:-1;
  try{a=await ana(g.fen())}catch{}if(my!==gen)return;thinking=false;
@@ -1149,13 +1151,14 @@ $('bKey').onclick=async()=>{const key=$('apiKey').value.trim();if(!key){$('keyNo
  catch(e){$('keyNote').textContent=(e&&e.message)||'Der Schlüssel konnte nicht geprüft werden.'}finally{b.disabled=false}};
 $('bKeyDel').onclick=()=>{const p=provDraft;ZLLM.save(p,'','');sample=ZLLM.makeSample();coachUp=sample?'ok':'off';provDraft=null;syncKey();
  sys(sample?`${ZLLM.LABEL[p]}-Schlüssel gelöscht. Der Coach nutzt jetzt ${ZLLM.LABEL[ZLLM.load().provider]}.`:'Schlüssel gelöscht. Der Coach-Chat ist aus, Engine-Hinweise laufen weiter.')};
-function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().length;
+function renderProg(){const el=$('prog');const G=P.games.filter(x=>x.acc!=null),n=P.games.length,dn=due().filter(ownPuz).length,di=due().length-dn,learned=Math.max(0,(P.learned||0)-(P.learnedImp||0));
  $('bTrain2').disabled=!dn;$('bTrain2').textContent=dn?`Fehler-Training starten (${dn} fällig)`:'Gerade keine Aufgabe fällig';
+ $('engImp').hidden=!di;$('engImp').textContent=di?`Dazu ${di===1?'ist 1 Aufgabe':`sind ${di} Aufgaben`} aus importierten Partien fällig. Die Zielscheibe oben rechts mischt beide.`:'';
  if(!n){el.innerHTML='<p class="note">Noch keine Partie gegen die Engine ausgewertet. Nach jeder Partie siehst du hier Genauigkeit, deine häufigsten Fehler und Übungsaufgaben daraus.</p>';return}
  const cnt=r=>P.games.filter(x=>x.res===r).length;const avg=a=>a.length?Math.round(a.reduce((s,x)=>s+x.acc,0)/a.length):null;const last=avg(G.slice(-5)),before=avg(G.slice(-10,-5));
  const tr=last!=null&&before!=null?(last-before>=2?` · ▲ ${last-before}`:last-before<=-2?` · ▼ ${before-last}`:' · gleich'):'';
  const top=Object.entries(themeCounts(10)).filter(([t])=>THEMES[t]).sort((a,b)=>b[1]-a[1]).slice(0,3);
- el.innerHTML=`<div class="kpis"><div class="kpi"><b>${n}</b><span>Partien · ${cnt('sieg')} S, ${cnt('remis')} R, ${cnt('niederlage')} N</span></div><div class="kpi"><b>${last??'–'} %</b><span>Genauigkeit, letzte 5${tr}</span></div><div class="kpi"><b>${dn}</b><span>Aufgaben fällig · ${P.learned||0} gelernt</span></div></div>`+
+ el.innerHTML=`<div class="kpis"><div class="kpi"><b>${n}</b><span>Partien · ${cnt('sieg')} S, ${cnt('remis')} R, ${cnt('niederlage')} N${cnt('abbruch')?`, ${cnt('abbruch')}&nbsp;abgebrochen`:''}</span></div><div class="kpi"><b>${last??'–'} %</b><span>Genauigkeit, letzte 5${tr}</span></div><div class="kpi"><b>${dn}</b><span>${dn===1?'Aufgabe':'Aufgaben'} fällig · ${learned} gelernt</span></div></div>`+
   (G.length>1?`<div class="spark" role="img" aria-label="Genauigkeit der letzten ${Math.min(12,G.length)} Partien">${G.slice(-12).map(x=>`<i style="height:${Math.max(4,x.acc)}%" title="${x.acc} %"></i>`).join('')}</div>`:'')+
   (top.length?`<ul class="themes">${top.map(([k,c])=>`<li><span>${esc(THEMES[k][0])}</span><small>${c}× in den letzten Partien</small></li>`).join('')}</ul>`:'')}
 function syncSheet(){$('optAdapt').checked=set.adapt;[...$('segColor').children].forEach(b=>b.classList.toggle('on',b.dataset.c===set.pref));$('elo').value=set.elo;$('eloTxt').textContent=set.elo+' Elo';$('optAuto').checked=set.auto;$('optEval').checked=set.showEval;$('optTimes').checked=set.times}
@@ -1165,7 +1168,7 @@ $('elo').oninput=()=>{set.elo=+$('elo').value;$('eloTxt').textContent=set.elo+' 
 $('optTimes').onchange=()=>{set.times=$('optTimes').checked;saveSet();renderChat()};$('optAuto').onchange=()=>{set.auto=$('optAuto').checked;saveSet()};$('optEval').onchange=()=>{set.showEval=$('optEval').checked;saveSet();renderInfo()};
 $('bNew').onclick=()=>{$('sheet').hidden=true;newGame()};
 $('optAdapt').onchange=()=>{set.adapt=$('optAdapt').checked;saveSet()};
-$('bTrain').onclick=()=>{mode==='train'?endTraining():startTraining()};$('bTrain2').onclick=()=>startTraining();
+$('bTrain').onclick=()=>{mode==='train'?endTraining():startTraining()};$('bTrain2').onclick=()=>startTraining(ownPuz);
 /* ---------- Sicherung (backup.js) ---------- */
 const bak={since:ZLBAK.since(localStorage),persisted:null};
 const bakAge=()=>{const t=ZLBAK.last(localStorage);if(!t)return'Auf diesem Gerät noch keine Sicherung vermerkt.';const d=Math.floor((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5+.5);return`Letzte Sicherung: ${d<=0?'heute':d===1?'gestern':`vor ${d} Tagen`}.`};
@@ -1197,8 +1200,9 @@ $('bakFile').onchange=async e=>{const inp=e.currentTarget,f=inp.files&&inp.files
  $('bakAsk').hidden=true;
  try{const text=await f.text();inp.value='';if(impT)saveImp(true);if(!askRestore(text,ZLBAK.missing(localStorage,text)))restore(text)}
  catch(err){inp.value='';$('bakNote').textContent=(err&&err.message)||'Die Sicherung konnte nicht eingelesen werden.'}};
-let resetT;$('bReset').onclick=()=>{const b=$('bReset');if(b.dataset.arm){P.games=[];P.puzzles=[];P.learned=0;saveProf();delete b.dataset.arm;b.textContent='Fortschritt gelöscht';renderProg();renderTrainBtn();return}
- b.dataset.arm='1';b.textContent='Wirklich alles löschen? Noch einmal tippen';clearTimeout(resetT);resetT=setTimeout(()=>{delete b.dataset.arm;b.textContent='Fortschritt löschen'},4000)};
+/* Löscht nur Partien gegen die Engine und ihre Aufgaben; importierte Aufgaben samt Lernstand bleiben (sie entstünden nicht neu, siehe rec.pz) */
+let resetT;$('bReset').onclick=()=>{const b=$('bReset');if(b.dataset.arm){P.games=[];P.puzzles=P.puzzles.filter(p=>p.imp);P.learned=P.learnedImp||0;saveProf();delete b.dataset.arm;b.textContent='Engine-Fortschritt gelöscht';renderProg();renderTrainBtn();return}
+ b.dataset.arm='1';b.textContent='Engine-Partien und ihre Aufgaben löschen? Noch einmal tippen';clearTimeout(resetT);resetT=setTimeout(()=>{delete b.dataset.arm;b.textContent='Engine-Fortschritt löschen'},4000)};
 $('bUndo').onclick=()=>{if(mode==='review'){goTo(R.cur-1);return}if(mode==='train')return;if(S.paused!=null){act('undo',S.paused);return}undo()};$('bFlip').onclick=()=>{flipped=!flipped;renderBoard()};
 addEventListener('keydown',e=>{if(e.key==='Escape'){$('sheet').hidden=true;$('imp').hidden=true;$('stat').hidden=true;return}
  if(mode!=='review'||!$('sheet').hidden||!$('imp').hidden||!$('stat').hidden||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName))return;
