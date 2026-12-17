@@ -9,7 +9,7 @@
 ## Erledigt in der 7. Sitzung (17.12.)
 | PR | Inhalt | Rückmeldung Mathias |
 |---|---|---|
-| #19 | Fehlerart: Ein ausgelassenes Matt in 1 bis 3 ist immer „Matt übersehen“, auch wenn der Zug zusätzlich etwas einstellt (vorher nur bei `cls==='chance'`). Erledigt damit offene Entscheidung 0 (4. d3 statt Dxf7#). Urteil bleibt, alte Statistik wird nicht neu berechnet. Hat Vorrang vor „Matt zugelassen“. Enthält auch den Testfix unten | gemergt; erste Meldung „gemergt und getestet“ kam, bevor der Merge durch war, iPhone-Test mit neuer Version steht aus |
+| #19 | Fehlerart: Ein ausgelassenes Matt in 1 bis 3 ist immer „Matt übersehen“, auch wenn der Zug zusätzlich etwas einstellt (vorher nur bei `cls==='chance'`). Erledigt damit offene Entscheidung 0 (4. d3 statt Dxf7#). Urteil bleibt, alte Statistik wird nicht neu berechnet. Hat Vorrang vor „Matt zugelassen“. Enthält auch den Testfix unten | gemergt, „Tests erfolgreich“ |
 
 - Testfix: `import.test.mjs` war in 2 von 6 Läufen rot, weil 4. Sxe5 je nach Engine-Lauf mal „Drohung übersehen“ ist und mal nicht. Dann schreibt die App korrekt „Dein schwerster Fehler“ statt „häufigster“. Der Test lässt jetzt beides zu.
 - Neuer Testabschnitt 5 in `import.test.mjs` (PGN 1. e4 e5 2. Lc4 Sc6 3. Dh5 Sf6 4. d3 Sxh5). Ohne die Änderung rot, mit ihr grün.
@@ -106,11 +106,11 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-1. **Google Fonts in der Original-Zuglotse:** gelöst auf dem Branch `claude/schrift-lokal` im Repo `astromatz/zuglotse` (dortiger PR #13), wartet auf Mathias' Merge. Seine übrigen Web-Apps sind darauf nicht geprüft.
+Keine. Google Fonts in der Original-Zuglotse ist erledigt (`astromatz/zuglotse` PR #13 am 16.12. gemergt, Branch gelöscht). Seine übrigen Web-Apps sind darauf nicht geprüft.
 
 **Gestrichen am 17.12. (Mathias: „brauchen wir nicht mehr“), nicht wieder vorschlagen:** Schritt-Karte unter dem Brett und Fazit als Rundgang, Vorlesen mit iPhone-Stimme, „Engine zuerst“ im Fehler-Training, KI-Erklärung in der laufenden Partie nur auf Klick, ab einer Stellung gegen die Engine weiterspielen, Zeitnot auswerten, KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (stecken in `main`), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
+Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (stecken in `main`), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` (soweit noch vorhanden) stecken vollständig in `main`.
 
 ## Testen
 Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 17.12. (7. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
