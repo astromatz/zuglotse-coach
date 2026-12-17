@@ -110,7 +110,7 @@ Keine. Google Fonts in der Original-Zuglotse ist erledigt (`astromatz/zuglotse` 
 
 **Gestrichen am 17.12. (Mathias: „brauchen wir nicht mehr“), nicht wieder vorschlagen:** Schritt-Karte unter dem Brett und Fazit als Rundgang, Vorlesen mit iPhone-Stimme, „Engine zuerst“ im Fehler-Training, KI-Erklärung in der laufenden Partie nur auf Klick, ab einer Stellung gegen die Engine weiterspielen, Zeitnot auswerten, KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (stecken in `main`), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` (soweit noch vorhanden) stecken vollständig in `main`.
+Alte Branches: Die Cloud-Sitzung darf keine Branches löschen (Proxy verweigert API und `git push --delete`), das macht Mathias. Löschbar: `claude/coach-pgn-knoepfe`, `claude/dreamy-edison-v5jrbi` (stecken in `main`). **Nicht** löschbar ohne Entscheidung: `claude/relaxed-edison-vwco18`, sein README-Satz (Zugnummer ohne Partiezug bleibt Text, Rochaden in jeder Schreibweise) fehlt in `main`. Die frühere Angabe, er stecke in `main`, war falsch.
 
 ## Testen
 Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 17.12. (7. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
