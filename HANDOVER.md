@@ -1,11 +1,25 @@
-# Handover: Zuglotse Coach (Stand 16.12.2026, Ende 5. Sitzung)
+# Handover: Zuglotse Coach (Stand 17.12.2026, Ende 7. Sitzung)
 
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `26e94d5` (PR #17 Rat im Fazit). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (in der 5. Sitzung nur `index.html` geändert).
+- `main` = `553f2c9` (PR #18 Statistik Engine). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (seit der 5. Sitzung nur `index.html` geändert).
+- **Wartet auf Merge:** PR #19 „Matt übersehen“ (Branch `claude/matt-verpasst`), siehe unten.
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
-- Offen, nicht dringend: `claude/relaxed-edison-vwco18` mit `1d3aa68` (nur README: Regeln für antippbare Züge ergänzt). Übernahme über https://github.com/astromatz/zuglotse-coach/compare/main...claude/relaxed-edison-vwco18
+
+## Erledigt in der 7. Sitzung (17.12.)
+| PR | Inhalt | Rückmeldung Mathias |
+|---|---|---|
+| #19 | Fehlerart: Ein ausgelassenes Matt in 1 bis 3 ist immer „Matt übersehen“, auch wenn der Zug zusätzlich etwas einstellt (vorher nur bei `cls==='chance'`). Erledigt damit offene Entscheidung 0 (4. d3 statt Dxf7#). Urteil bleibt, alte Statistik wird nicht neu berechnet. Hat Vorrang vor „Matt zugelassen“. Enthält auch den Testfix unten | offen, Merge und Test am iPhone stehen aus |
+
+- Testfix: `import.test.mjs` war in 2 von 6 Läufen rot, weil 4. Sxe5 je nach Engine-Lauf mal „Drohung übersehen“ ist und mal nicht. Dann schreibt die App korrekt „Dein schwerster Fehler“ statt „häufigster“. Der Test lässt jetzt beides zu.
+- Neuer Testabschnitt 5 in `import.test.mjs` (PGN 1. e4 e5 2. Lc4 Sc6 3. Dh5 Sf6 4. d3 Sxh5). Ohne die Änderung rot, mit ihr grün.
+
+## Erledigt in der 6. Sitzung (17.12.)
+Diese Sitzung hat die Übergabe nicht nachgetragen, rekonstruiert aus dem Commit:
+| PR | Inhalt | Rückmeldung Mathias |
+|---|---|---|
+| #18 | Statistik „Gegen die Engine“: Aufgaben nur aus Engine-Partien (`ownPuz`, importierte haben `p.imp`), fällige Importaufgaben als Hinweis (`#engImp`), abgebrochene Partien ausgewiesen, `P.learnedImp` zählt gelernte Importaufgaben getrennt, „Engine-Fortschritt löschen“ lässt Importe stehen. Test in `stat.test.mjs` Abschnitt 4 | gemergt, Rückmeldung nicht bekannt |
 
 ## Erledigt in der 5. Sitzung (16.12. abends)
 Anlass: In der Analyse war das Chatfenster auf dem iPhone 17 zu klein. Gemessen (Simulation 402×778, Home-Screen-App): 162 px Text, etwa 6 Zeilen; Brett 366 px, Knopfzeile und Eingabefeld zusammen 101 px. In Safari mit Leisten etwa 121 px.
@@ -87,13 +101,12 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 ## Ungeprüft
 - Antippbare Züge mit echten KI-Texten: nur ein Fall gesehen (Rochade, behoben). Mathias schickt Screenshots, wenn ein Pfeil nicht zum Text passt.
 - Ob die KI im Fazit den Merksatz jetzt wirklich nicht mehr wörtlich wiederholt (Test simuliert die KI).
-- Satz für „Matt übersehen“ in `caseText()`: in keiner Testpartie vorgekommen.
+- Satz für „Matt übersehen“ in `caseText()`: seit PR #19 im Test (Abschnitt 5), mit echter KI noch nicht gesehen.
 - Qualität der KI-Texte im Fazit mit echtem Modell. Keine ausdrückliche Rückmeldung.
 - Dauer und Akkuverbrauch der automatischen Analyse auf dem iPhone.
 - Ob „Sichern“ im Teilen-Menü die Datei wirklich ablegt. Die App kann das nicht sehen.
 
 ## Offene Entscheidungen und Ideen
-0. **Einordnung `themeOf()`:** 4. d3 verpasst Dxf7# und lässt die Dame hängen, wird aber „Drohung übersehen“, nicht „Matt übersehen“ (`chance` nur, wenn man danach nicht schlechter steht). Der Rat verfehlt dann die größere Lehre. Mathias gemeldet, nicht entschieden.
 0. **Variante 4 aus der 5. Sitzung, noch nicht entschieden:** Antwort als Schritt-Karte unter dem Brett, Fazit als Rundgang durch die Schlüsselmomente (großer Aufwand, erst wenn sich antippbare Züge bewährt haben). Vorlesen mit iPhone-Stimme (klein bis mittel, Notation in Worte übersetzen).
 1. **Google Fonts in der Original-Zuglotse:** gelöst auf dem Branch `claude/schrift-lokal` im Repo `astromatz/zuglotse` (dortiger PR #13), wartet auf Mathias' Merge. Seine übrigen Web-Apps sind darauf nicht geprüft.
 2. Knöpfe im Fehler-Training auf „Engine zuerst“ umstellen.
@@ -102,9 +115,9 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 5. Zeitnot auswerten (`%clk` im PGN, wird beim Import noch nicht gespeichert).
 6. KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (nach Übernahme des README-Nachtrags), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
+Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` (nur der Testfix, steckt in PR #19), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
 
 ## Testen
-Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 16.12. abends (5. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
+Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 17.12. (7. Sitzung) auf `claude/matt-verpasst` alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
 
 Nächstes Mal reicht: „Lies HANDOVER.md auf claude/handover und mach weiter.“
