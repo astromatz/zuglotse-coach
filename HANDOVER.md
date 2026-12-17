@@ -3,14 +3,13 @@
 **Diese Datei gehört nur auf den Branch `claude/handover` und nie nach `main`.** Bedienung, Datenformate und Grenzwerte stehen in der README, hier steht nur, was man zusätzlich wissen muss. Die ausführliche alte Fassung mit allen Messprotokollen: `git show 1b67caa:HANDOVER.md`.
 
 ## Live-Stand
-- `main` = `553f2c9` (PR #18 Statistik Engine).
-- **Wartet auf Merge:** PR #19 „Matt übersehen“ (Branch `claude/matt-verpasst`). Mathias meldete am 17.12. „gemergt und getestet“, GitHub zeigte den PR aber weiter offen und `main` unverändert. Vor dem Weiterarbeiten prüfen. Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (seit der 5. Sitzung nur `index.html` geändert).
+- `main` = `b6428ba` (PR #19 Matt übersehen). Versionen unverändert: `llm.js?v=11`, `backup.js?v=2`, `stats.js?v=1` (seit der 5. Sitzung nur `index.html` geändert).
 - Live: https://astromatz.github.io/zuglotse-coach/ (GitHub Pages, Branch `main`, kein Build). Repo öffentlich, GPLv3 wegen Stockfish.
 
 ## Erledigt in der 7. Sitzung (17.12.)
 | PR | Inhalt | Rückmeldung Mathias |
 |---|---|---|
-| #19 | Fehlerart: Ein ausgelassenes Matt in 1 bis 3 ist immer „Matt übersehen“, auch wenn der Zug zusätzlich etwas einstellt (vorher nur bei `cls==='chance'`). Erledigt damit offene Entscheidung 0 (4. d3 statt Dxf7#). Urteil bleibt, alte Statistik wird nicht neu berechnet. Hat Vorrang vor „Matt zugelassen“. Enthält auch den Testfix unten | meldete „gemergt und getestet“, PR war laut GitHub aber noch offen |
+| #19 | Fehlerart: Ein ausgelassenes Matt in 1 bis 3 ist immer „Matt übersehen“, auch wenn der Zug zusätzlich etwas einstellt (vorher nur bei `cls==='chance'`). Erledigt damit offene Entscheidung 0 (4. d3 statt Dxf7#). Urteil bleibt, alte Statistik wird nicht neu berechnet. Hat Vorrang vor „Matt zugelassen“. Enthält auch den Testfix unten | gemergt; erste Meldung „gemergt und getestet“ kam, bevor der Merge durch war, iPhone-Test mit neuer Version steht aus |
 
 - Testfix: `import.test.mjs` war in 2 von 6 Läufen rot, weil 4. Sxe5 je nach Engine-Lauf mal „Drohung übersehen“ ist und mal nicht. Dann schreibt die App korrekt „Dein schwerster Fehler“ statt „häufigster“. Der Test lässt jetzt beides zu.
 - Neuer Testabschnitt 5 in `import.test.mjs` (PGN 1. e4 e5 2. Lc4 Sc6 3. Dh5 Sf6 4. d3 Sxh5). Ohne die Änderung rot, mit ihr grün.
@@ -115,7 +114,7 @@ Vorher: PR #1–#3 KI-Anbindung (12.12.), #5–#7 Partie-Analyse (12.12.), #8 Si
 5. Zeitnot auswerten (`%clk` im PGN, wird beim Import noch nicht gespeichert).
 6. KI-Einschätzung zur Statistik.
 
-Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (erst nach Merge von PR #19), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
+Mathias, optional: alte Branches löschen. `claude/relaxed-edison-vwco18` (README-Nachtrag steckt inzwischen in `main`), `claude/dreamy-edison-v5jrbi` und `claude/matt-verpasst` (stecken in `main`), `claude/coach-pgn-knoepfe`, `claude/partie-auswertung`, `claude/statistik`, `claude/sicherung-erinnerung`, `claude/doku` und `claude/schrift-lokal` (soweit noch vorhanden) stecken vollständig in `main`.
 
 ## Testen
 Im Repo-Ordner `python3 -m http.server 8765`, dann `node tests/coach.test.mjs`, `import`, `stat` und `backup`. Playwright ist in der Cloud-Sitzung vorhanden. KI und Chess.com werden simuliert, die Engine rechnet echt. Am 17.12. (7. Sitzung) alle grün. `import.test.mjs` legt in Abschnitt 3 über `setup(…, { stat })` zwei ältere Statistik-Einträge an, um den Wiederholungshinweis zu prüfen.
