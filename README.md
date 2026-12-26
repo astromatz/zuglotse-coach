@@ -76,6 +76,7 @@ Zielscheibe oben rechts. Die Aufgaben sind Stellungen aus eigenen Partien, in de
 
 * Eine Runde hat höchstens 10 Aufgaben. Aus der Statistik heraus lässt sie sich auf eine Fehlerart oder Spielphase eingrenzen.
 * Zwei Versuche je Aufgabe, danach zeigt der Coach die Lösung.
+* Züge im Text sind antippbar wie in der Partie-Analyse: Das Brett spielt die Folge bis kurz vor den Zug nach und zeigt ihn als Pfeil, die Kopfzeile nennt die Variante. Grün ist die Lösung (oder ein gleichwertiger Zug), orange der Zug aus der Partie, ein falscher Versuch und was darauf folgt. ↶ oder ein Tipp aufs Brett führt zurück zur Aufgabe; das Nachsehen zählt nicht als Versuch. Solange die Aufgabe offen ist, werden Züge der Lösung nicht verlinkt, weil die Kopfzeile sie sonst verriete.
 * Wiederholung in wachsenden Abständen: auf Anhieb gelöst kommt die Aufgabe nach 1, 3, 7 und 16 Tagen wieder. Beim fünften Mal gilt sie als gelernt und verschwindet. Nicht gelöst beginnt sie am nächsten Tag von vorn.
 
 ## Statistik
@@ -143,6 +144,7 @@ Browsertests (Playwright; KI-Anbieter und Chess.com werden simuliert, die Engine
 python3 -m http.server 8765
 node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter
 node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen, Live-Partie unverändert
+node tests/training.test.mjs # Fehler-Training: Züge antippen, Variante, zurück zur Aufgabe
 node tests/stat.test.mjs     # Statistik, automatische Analyse
 node tests/backup.test.mjs   # Sicherung: Sichern, Wiederherstellen, Erinnerung, Rückfrage
 ```
