@@ -47,6 +47,9 @@ try {
     await page.goto(URL); await page.waitForTimeout(4500); // die Automatik startet nach 3 s
     ok(!fremd.length, 'frische App: keine Anfrage an fremde Server ' + fremd.join(' '));
     ok(await page.evaluate(() => [...document.fonts].some(f => f.family.replace(/["']/g, '') === 'Inter' && f.status === 'loaded')), 'Schrift Inter aus dem Repo geladen');
+    // Ohne eigenes apple-touch-icon zeigt iOS das Symbol einer anderen App unter astromatz.github.io
+    const symbole = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel="icon"],link[rel="apple-touch-icon"]')].map(l => new Promise(res => { const i = new Image(), a = l.getAttribute('href'); i.onload = () => res({ rel: l.rel, ok: !a.startsWith('/'), w: i.naturalWidth }); i.onerror = () => res({ rel: l.rel, ok: false }); i.src = l.href }))));
+    ok(symbole.length === 3 && symbole.every(x => x.ok) && symbole.some(x => x.rel === 'apple-touch-icon' && x.w === 180), 'eigene App-Symbole laden, Pfade relativ');
     await page.close();
   }
   /* 1. Ohne Schlüssel: alle Engine-Knöpfe antworten sofort */
