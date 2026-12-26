@@ -111,10 +111,13 @@ chess.js             Regeln und Zuggenerierung (chess.js, BSD-2-Clause)
 stockfish-lite.*     Stockfish als WebAssembly im Web Worker (GPLv3)
 pieces.css           Schachfiguren-Schrift
 fonts/               Schrift Inter (OFL 1.1)
+favicon.svg          App-Symbol (Vorlage), daraus apple-touch-icon.png und icon-192.png
 tests/               Browsertests
 ```
 
 Ändert sich `llm.js`, `backup.js` oder `stats.js`, muss die Nummer am Script-Tag in `index.html` steigen (`?v=…`), sonst lädt der Browser die alte Datei.
+
+Ändert sich das App-Symbol, alle drei Bilddateien erneuern und `?v=…` an den Symbol-Links in `index.html` erhöhen. `apple-touch-icon.png` bleibt quadratisch und ohne Transparenz, die Ecken rundet iOS selbst.
 
 Gespeichert wird alles im `localStorage` des Browsers:
 
