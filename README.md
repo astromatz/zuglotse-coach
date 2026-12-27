@@ -37,6 +37,9 @@ Der Coach-Chat nutzt **Google Gemini**, **OpenAI** oder **Claude** (Anthropic) m
 * Anleitung zum Schlüssel: in den Einstellungen unter „Wie komme ich an einen Schlüssel?“. Kostenlos geht es nur mit Gemini, OpenAI und Claude brauchen Guthaben.
 * Empfehlung: beim Anbieter ein Ausgabenlimit setzen und den Schlüssel auf fremden Geräten wieder löschen.
 * Arbeitsteilung: Die lokale Engine rechnet alle Züge, Drohungen und Folgen aus, die KI formuliert nur diese Fakten verständlich. Deshalb reicht ein schnelles, kleines Modell (Standard: `gemini-flash-lite-latest`, erstes Wort nach etwa 1 s; bei OpenAI `gpt-4.1-mini`, bei Claude `claude-haiku-5-5`; beide am 12.12. live mit echtem Schlüssel getestet und ebenfalls schnell). Die großen Flash- und Pro-Modelle lassen sich in den Einstellungen wählen, brauchten in Messungen aber oft 15–40 s.
+* Brettprüfung: Jede KI-Antwort wird vor dem Anzeigen Satz für Satz mit dem Brett verglichen, bei jedem Anbieter und Modell, in Partie, Analyse und Training. Findet die App einen Fehler, muss die KI die Antwort einmal neu schreiben und bekommt den Grund genannt (Status „Coach korrigiert sich …“, eine zusätzliche Anfrage). Was danach noch falsch ist, fällt weg. Der Text erscheint deshalb erst, wenn er fertig und geprüft ist, nicht mehr Wort für Wort.
+  * Geprüft wird: welche Figur wo steht und wem sie gehört, ob ein genannter Zug möglich war oder gespielt wurde, Angriff, Deckung, Fesselung, Schach, Matt, Gabel, offene Linien, Freibauern, Rochade, Material und Stand.
+  * Nicht geprüft wird: ob ein Plan oder eine Begründung schachlich klug ist, „hätte“-Sätze zur Wirkung von Zügen und Sätze, deren Bezug unklar ist.
 * Die kostenlose Stufe von Gemini begrenzt die Anfragen pro Minute und Tag. Wird das Limit erreicht, meldet der Coach es, die Engine-Antworten laufen weiter.
 
 ## Sicherung (wichtig auf dem iPhone)
@@ -50,6 +53,10 @@ iOS kann den Speicher einer Home-Screen-App komplett löschen. Dann sind Schlüs
 * Mit gespeichertem Schlüssel oder Fortschritt bittet der Coach per `navigator.storage.persist()` um dauerhaften Speicher. Ob iOS das gewährt, entscheidet iOS.
 * **Speicher voll**: Der Speicher von etwa 5 MB gilt für alle Apps unter `astromatz.github.io` zusammen. Passt etwas nicht mehr hinein, weicht zuerst die älteste Partie-Analyse (ihr Statistik-Eintrag und ihre Aufgaben bleiben, die Analyse lässt sich neu rechnen). Reicht das nicht, erscheint über dem Chat „Speicher voll“ mit dem Knopf „Sichern“; die Datei enthält dann auch den Stand, der nicht mehr gespeichert werden konnte. Früher scheiterte das Speichern ohne Meldung, nach dem Neuladen fehlten Züge und Lernstand.
 * Gesichert werden alle `zlc_…`-Einträge und `zuglotse_ai_v1`, also auch Analysen, Statistik und Lernstand. Nicht in der Datei stehen Angaben, die nur zum Gerät gehören (siehe Tabelle unter „Technik“). Code in `backup.js`.
+
+## Züge antippen in der laufenden Partie
+
+Züge in den Antworten von Engine und KI sind antippbar (gepunktet unterstrichen), wie im Fehler-Training. Das Brett spielt die Folge bis kurz vor den Zug nach und zeigt ihn als Pfeil, die Kopfzeile sagt „Variante · …“, bei einem Zug aus der Partie „Gespielt · …“. Grün ist eine Empfehlung für dich, orange ein Fehler samt Folgen oder ein Zug bzw. eine Drohung des Gegners. ↶ oder ein Tipp aufs Brett führt zurück zur Partie, die Partie selbst ändert sich dabei nicht. Ältere Nachrichten aus der Zeit vor dieser Funktion bleiben ohne Links.
 
 ## Partie-Analyse
 
@@ -123,7 +130,7 @@ Gespeichert wird alles im `localStorage` des Browsers:
 
 | Eintrag | Inhalt | in der Sicherung |
 |---|---|---|
-| `zlc_game` | laufende Partie mit Chat | ja |
+| `zlc_game` | laufende Partie mit Chat (je Nachricht optional `ln`: die Zugfolgen für die Links) | ja |
 | `zlc_prof` | Partien gegen die Engine, Aufgaben mit Lernstand | ja |
 | `zlc_imp` | volle Analysen importierter Partien (40) | ja |
 | `zlc_stat` | Statistik-Eintrag je importierter Partie (500) | ja |
@@ -145,7 +152,7 @@ Browsertests (Playwright; KI-Anbieter und Chess.com werden simuliert, die Engine
 
 ```bash
 python3 -m http.server 8765
-node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter
+node tests/coach.test.mjs    # Coach, Engine-Antworten, KI-Anbieter, Brettprüfung, Züge antippen in der Partie
 node tests/import.test.mjs   # Partie-Analyse: Chess.com-Liste, PGN, Nachspielen, Live-Partie unverändert
 node tests/training.test.mjs # Fehler-Training: Züge antippen, Variante, zurück zur Aufgabe
 node tests/stat.test.mjs     # Statistik, automatische Analyse
@@ -154,6 +161,7 @@ node tests/backup.test.mjs   # Sicherung: Sichern, Wiederherstellen, Erinnerung,
 
 ## Offene Punkte
 
+* Brettprüfung: abgestimmt am 27.12.2026 an echten Antworten von drei Gemini-Flash-Lite-Modellen, nicht an Claude oder OpenAI (dafür lag kein Schlüssel vor). Kommt trotzdem ein falscher Satz durch, gehört er in `FALSCHE` in `tests/coach.test.mjs`; wird ein richtiger beanstandet, in `WAHR`.
 * Fehlerart „Matt zugelassen“: Vom 17.12.2026, 16:32 Uhr, bis zum Einspielen der Korrektur wurde sie nicht vergeben, solche Züge hießen „Stellungsfehler“ oder „Drohung übersehen“. Partien aus dieser Zeit: einmal die Analyse öffnen (Lupe), dann wird ihr Statistik-Eintrag neu berechnet. Bereits angelegte Übungsaufgaben behalten die alte Fehlerart.
 * Zuglotse bekommt Claude: Dort muss das Lesen von `zuglotse_ai_v1` (`app/_components/chess-app.tsx`, Zeile `key?.provider === 'openai' ? 'openai' : 'gemini'`) Claude erkennen, sonst schickt Zuglotse den eigenen Claude-Schlüssel an Google. Der Coach ist darauf vorbereitet (siehe „Was ohne und was mit KI-Schlüssel geht“).
 * Die Schlüssel liegen im gemeinsamen Speicher aller Apps unter `astromatz.github.io`. Ganz trennen ließe sich das nur mit einer eigenen Adresse (Domain) für die Apps mit Schlüsseln.

@@ -17,7 +17,7 @@ const browser = await chromium.launch();
 async function open(vp, ai) {
   const page = await browser.newPage(vp), errs = [], prompts = [];
   page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
-  await page.route('https://generativelanguage.googleapis.com/**', async r => { prompts.push(r.request().postData() || ''); await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body: `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: ai }] } }] })}\n\n` }) });
+  await page.route('https://generativelanguage.googleapis.com/**', async r => { prompts.push(r.request().postData() || ''); await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: { 'access-control-allow-origin': '*' }, body: `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: [].concat(ai)[prompts.length - 1] ?? [].concat(ai).at(-1) }] } }] })}\n\n` }) });
   await page.addInitScript(({ PZ, ai }) => {
     if (sessionStorage.getItem('init')) return; sessionStorage.setItem('init', '1'); localStorage.clear();
     localStorage.setItem('zlc_game', JSON.stringify({ color: 'w', moves: ['e2e4', 'e7e5'], recs: {}, chat: [], paused: null, log: [], tries: {}, undos: 0, gid: 1 }));
@@ -95,8 +95,18 @@ async function spoiler() {
   ok(!errs.length, 'KI-Text: keine Fehler in der Konsole ' + errs.join(' | '));
   await page.close();
 }
+/* Brettprüfung: Auch im Training erscheint keine KI-Antwort mit einer falschen Figur */
+async function pruefung() {
+  const { page, errs, prompts } = await open({ viewport: { width: 390, height: 760 } }, ['Dein Springer auf b7 greift nichts an.', 'Deine Dame auf b7 kann Schach geben.']);
+  await page.locator('#chips button', { hasText: 'Was war schlecht?' }).click();
+  await page.waitForFunction(() => /Deine Dame auf b7/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 30000 });
+  const t = await last(page).textContent();
+  ok(/Deine Dame auf b7/.test(t) && !/Springer auf b7/.test(t) && prompts.length === 2 && /auf b7 steht eine schwarze Dame/.test(prompts[1]), 'Brettprüfung: falsche Figur wird im Training korrigiert, die KI erfährt den Grund');
+  ok(!errs.length, 'Brettprüfung: keine Fehler in der Konsole ' + errs.join(' | '));
+  await page.close();
+}
 try {
-  await Promise.all([flow('ipad', { viewport: { width: 1000, height: 698 }, deviceScaleFactor: 2 }), flow('handy', { viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }), spoiler()]);
+  await Promise.all([flow('ipad', { viewport: { width: 1000, height: 698 }, deviceScaleFactor: 2 }), flow('handy', { viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }), spoiler(), pruefung()]);
 } catch (e) { console.log('FEHLER Abbruch: ' + e.message); fails++ }
 await browser.close();
 console.log(fails ? `${fails} Fehler` : 'Alle Prüfungen bestanden');

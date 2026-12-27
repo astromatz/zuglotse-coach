@@ -325,7 +325,7 @@ let g=new Chess(), flipped=S.color==='b', sel=null, legal=[], promo=null, arrows
 const saveGame=()=>{if(mode==='review')return;S.chat=S.chat.slice(-80);store.set('zlc_game',S)};  // die Analyse fasst die laufende Partie nie an
 const saveSet=()=>store.set('zlc_set',set);
 function replay(){g=new Chess();lastMv=null;for(const u of S.moves){const m=g.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;lastMv=m}}
-const playerPly=i=>(i%2===0)===(S.color==='w');
+const playerPly=i=>(i%2===0)===(S.color==='w'),noAt=i=>Math.floor(i/2)+1+(i%2?'…':'.');
 
 /* ---------- Engine (Stockfish im Web Worker) ---------- */
 const engine={w:null,ready:null,lis:new Set(),q:Promise.resolve(),
@@ -373,11 +373,15 @@ function attackers(B,x,y,white){const out=[];const at=(cx,cy)=>cx>=0&&cx<8&&cy>=
  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){if(!dx&&!dy)continue;const p=at(x+dx,y+dy);if(mine(p)&&p.toLowerCase()==='k')out.push([p,x+dx,y+dy])}
  for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){let cx=x+dx,cy=y+dy;while(true){const p=at(cx,cy);if(p===undefined)break;if(p){if(mine(p)){const t=p.toLowerCase();if(t==='q'||(t==='r'&&(!dx||!dy))||(t==='b'&&dx&&dy))out.push([p,cx,cy])}break}cx+=dx;cy+=dy}}
  return out}
-const pn=(p,x,y)=>(LET[p.toLowerCase()]||'Bauer ')+sqn(x,y);
+const pn=(p,x,y)=>(LET[p.toLowerCase()]||'Bauer ')+sqn(x,y),pf=(p,x,y)=>NAME[p.toLowerCase()]+' '+sqn(x,y);
 function hanging(fen){const B=grid(fen);const out=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(!p||p.toLowerCase()==='k')return;const w=isW(p);const A=attackers(B,x,y,!w);if(!A.length)return;const D=attackers(B,x,y,w);
- const minA=Math.min(...A.map(a=>VAL[a[0].toLowerCase()]||100));if(!D.length||minA<VAL[p.toLowerCase()])out.push(`${colorName(w?'w':'b')}: ${NAME[p.toLowerCase()]} ${sqn(x,y)} angegriffen von ${A.map(a=>pn(...a)).join(', ')}${D.length?' (gedeckt, aber Angreifer ist weniger wert)':' (ungedeckt)'}`)}));return out}
-function pieceList(fen){const B=grid(fen);const side={w:[],b:[]},pawns={w:[],b:[]};B.forEach((r,y)=>r.forEach((p,x)=>{if(!p)return;const c=isW(p)?'w':'b';if(p.toLowerCase()==='p')pawns[c].push(sqn(x,y));else side[c].push(LET[p.toLowerCase()]+sqn(x,y))}));
- const order='KDTLS';const so=a=>a.sort((m,n)=>order.indexOf(m[0])-order.indexOf(n[0]));return['w','b'].map(c=>`${colorName(c)}: ${so(side[c]).join(', ')}${pawns[c].length?', Bauern '+pawns[c].join(' '):''}`).join(' | ')}
+ const minA=Math.min(...A.map(a=>VAL[a[0].toLowerCase()]||100));if(!D.length||minA<VAL[p.toLowerCase()])out.push(`${colorName(w?'w':'b')}: ${NAME[p.toLowerCase()]} ${sqn(x,y)} angegriffen von ${A.map(a=>pf(...a)).join(', ')}${D.length?' (gedeckt, aber Angreifer ist weniger wert)':' (ungedeckt)'}`)}));return out}
+/* Figuren und Angriffe für die KI mit vollem Namen und Besitzer: Aus „Schwarz Bauer d5: angegriffen von Sc3“ machten kleine Modelle „sein Springer auf d5“ oder „dein Springer auf d6“. */
+const PLUR={k:'Könige',q:'Damen',r:'Türme',b:'Läufer',n:'Springer',p:'Bauern'};
+/* In Folgen und Bilanzen steht der Besitzer statt der Farbe: „Weiß: Läufer c1 zieht …“ → „Schüler: Läufer c1 zieht …“ */
+const ownText=t=>t.replace(/(Weiß|Schwarz)(?=: (?:König|Dame|Turm|Läufer|Springer|Bauer|kurze|lange) | verliert | \+\d)/g,c=>c===colorName(myColor())?'Schüler':'Gegner');
+function pieceList(fen){const me=myColor(),B=grid(fen);return[me,me==='w'?'b':'w'].map(c=>{const by={};B.forEach((r,y)=>r.forEach((p,x)=>{if(p&&isW(p)===(c==='w'))(by[p.toLowerCase()]=by[p.toLowerCase()]||[]).push(sqn(x,y))}));
+ return(c===me?'Figuren des Schülers („dein“, ':'Figuren des Gegners („sein“, ')+colorName(c)+'): '+[...'kqrbnp'].filter(t=>by[t]).map(t=>(by[t].length>1?PLUR[t]:NAME[t])+' '+by[t].join(' ')).join(', ')}).join('\n')}
 function material(fen){let w=0,b=0;for(const ch of fen.split(' ')[0]){const v=VAL[ch.toLowerCase()];if(v==null)continue;if(isW(ch))w+=v;else b+=v}return{w,b}}
 const D8=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 function pins(fen){const B=grid(fen);const out=[];const at=(x,y)=>x>=0&&x<8&&y>=0&&y<8?B[y][x]:undefined;
@@ -387,14 +391,14 @@ function pins(fen){const B=grid(fen);const out=[];const at=(x,y)=>x>=0&&x<8&&y>=
     if(p){if(!mid){if(isW(p)!==white||p.toLowerCase()==='k')break;mid=[p,x,y]}
      else{if(isW(p)!==white){const a=p.toLowerCase(),mt=mid[0].toLowerCase();const fits=a==='q'||(a==='r'&&!diag)||(a==='b'&&diag);
        if(fits&&(tt==='k'||(VAL[a]<VAL[tt]&&VAL[mt]<VAL[tt]))){const c=white?'w':'b';
-        out.push({color:c,sq:sqn(mid[1],mid[2]),abs:tt==='k',text:`${colorName(c)}: ${NAME[mt]} ${sqn(mid[1],mid[2])} ist an ${tt==='k'?'den König':tt==='q'?'die Dame':'den Turm'} ${sqn(tx,ty)} gefesselt (durch ${pn(p,x,y)})`})}}
+        out.push({color:c,sq:sqn(mid[1],mid[2]),abs:tt==='k',text:`${colorName(c)}: ${NAME[mt]} ${sqn(mid[1],mid[2])} ist an ${tt==='k'?'den König':tt==='q'?'die Dame':'den Turm'} ${sqn(tx,ty)} gefesselt (durch ${pf(p,x,y)})`})}}
       break}}
     x+=dx;y+=dy}}}));return out}
 function kingBox(fen){const turn=fen.split(' ')[1];const B=grid(fen);let kx=-1,ky=-1;B.forEach((r,y)=>r.forEach((p,x)=>{if(p===(turn==='w'?'K':'k')){kx=x;ky=y}}));if(kx<0)return'';
  const opp=turn!=='w';const chk=attackers(B,kx,ky,opp);const B2=B.map(r=>r.slice());B2[ky][kx]=null;const out=[];
  for(const[dx,dy]of D8){const x=kx+dx,y=ky+dy;if(x<0||x>7||y<0||y>7)continue;const p=B[y][x];const sq=sqn(x,y);
-  if(p&&isW(p)===(turn==='w')){out.push(`${sq} eigene Figur`);continue}const A=attackers(B2,x,y,opp);out.push(A.length?`${sq} bewacht von ${A.map(a=>pn(...a)).join('/')}`:`${sq} frei`)}
- return`König ${sqn(kx,ky)}, Schach durch ${chk.map(a=>pn(...a)).join(' und ')||'–'}; Nachbarfelder: ${out.join(', ')}`}
+  if(p&&isW(p)===(turn==='w')){out.push(`${sq} eigene Figur`);continue}const A=attackers(B2,x,y,opp);out.push(A.length?`${sq} bewacht von ${A.map(a=>pf(...a)).join(' und ')}`:`${sq} frei`)}
+ return`König ${sqn(kx,ky)}, Schach durch ${chk.map(a=>pf(...a)).join(' und ')||'–'}; Nachbarfelder: ${out.join(', ')}`}
 function narrate(fen,pv,n=6){const t=new Chess(fen);const m0=material(fen);const out=[];let mate='';
  for(const u of(pv||[]).slice(0,n)){const r=t.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!r)break;
   let d=(LET[r.piece]||'')+r.from+(r.captured?'x':'-')+r.to;if(r.captured)d+=`[${LET[r.captured]||'B'}]`;if(r.promotion)d+='='+LET[r.promotion];
@@ -410,13 +414,250 @@ function say(fen,pv,n=6){const t=new Chess(fen);const lost={w:[],b:[]};const out
   if(t.in_checkmate()){d+=', Schachmatt';mate='. Mattbild: '+kingBox(t.fen())}else if(t.in_check())d+=', Schach';out.push(d+` (${de(r.san)})`)}
  if(!out.length)return'(keine)';const bal=['w','b'].filter(c=>lost[c].length).map(c=>`${colorName(c)} verliert ${lost[c].join(' und ')}`).join(', ');
  return out.join(' → ')+(bal?`. Bilanz dieser Folge: ${bal}`:'')+mate}
-function attackMap(fen){const B=grid(fen);const out=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(!p||p.toLowerCase()==='k')return;const w=isW(p);const A=attackers(B,x,y,!w);if(!A.length)return;const D=attackers(B,x,y,w);
+function attackMap(fen){const B=grid(fen),me=myColor(),own=w=>w===(me==='w')?'des Schülers':'des Gegners',out=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(!p||p.toLowerCase()==='k')return;const w=isW(p);const A=attackers(B,x,y,!w);if(!A.length)return;const D=attackers(B,x,y,w);
  const minA=Math.min(...A.map(a=>VAL[a[0].toLowerCase()]||100));const weak=!D.length||minA<VAL[p.toLowerCase()]||A.length>D.length;
- out.push(`${colorName(w?'w':'b')} ${pn(p,x,y)}: angegriffen von ${A.map(a=>pn(...a)).join(', ')}; gedeckt von ${D.length?D.map(a=>pn(...a)).join(', '):'niemand'}${weak?' → GEFÄHRDET':''}`)}));return out}
-function facts(fen){const am=attackMap(fen),pz=pins(fen).map(p=>p.text);return[`Angriffe und Deckung (nur angegriffene Figuren): ${am.length?am.join('; '):'keine'}`,`Fesselungen: ${pz.length?pz.join('; '):'keine'}`]}
+ out.push(`- ${pf(p,x,y)} ${own(w)}: angegriffen von ${A.map(a=>pf(...a)).join(', ')} ${own(!w)}; ${D.length?'gedeckt von '+D.map(a=>pf(...a)).join(', '):'von niemandem gedeckt'}${weak?' → GEFÄHRDET':''}`)}));return out}
+function facts(fen){const am=attackMap(fen),me=myColor(),pz=pins(fen).map(p=>p.text.replace(/^[^:]+/,p.color===me?'Schüler':'Gegner'));return[`Angriffe und Deckung (${am.length?'nur diese Figuren sind angegriffen):\n'+am.join('\n'):'keine Figur ist angegriffen)'}`,`Fesselungen: ${pz.length?pz.join('; '):'keine'}`]}
+/* Was der letzte Zug direkt bewirkt. Damit muss die KI bei „Was will er damit?“ nicht raten. fen: Stellung nach dem Zug */
+function moveFacts(m,no,fen){const B=grid(fen),w=m.color==='w',T=[],D=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(p&&!(isW(p)===w&&p.toLowerCase()==='k')&&attackers(B,x,y,w).some(([,a,b])=>sqn(a,b)===m.to))(isW(p)===w?D:T).push(pf(p,x,y)+(p.toLowerCase()==='k'?' (Schach)':''))}));
+ const nm=NAME[m.promotion||m.piece],how=/[kq]/.test(m.flags)?'Rochade':`${NAME[m.piece]} ${m.from} ${m.captured?'schlägt '+NAME[m.captured]+' '+m.to:'zieht nach '+m.to}`,[wer,am]=m.color===myColor()?['Schüler','Gegner']:['Gegner','Schüler'];
+ return`Letzter Zug des ${wer}s: ${no} ${de(m.san)} (${how}). ${nm} ${m.to} greift von dort an: ${T.join(', ')||`keine Figur des ${am}s`}; deckt: ${D.join(', ')||'keine eigene Figur'}.`}
 function illegalWhy(t){const W=[];if(t.in_check())W.push(`${colorName(t.turn())} steht im Schach und muss das zuerst abwehren`);const ps=pins(t.fen()).filter(p=>p.color===t.turn()&&p.abs);if(ps.length)W.push(ps.map(p=>p.text).join('; '));return W.join('; ')}
 const lastRec=()=>S.recs[Object.keys(S.recs).map(Number).sort((x,y)=>y-x)[0]];
 function pgnDE(max=0){const h=g.history();const parts=h.map((s,i)=>(i%2===0?(i/2+1)+'. ':'')+de(s)+(S.recs[i]?MARK[S.recs[i].cls]:''));if(!max||h.length<=max)return parts.join(' ');const st=h.length-max;return'… '+(st%2?`${Math.floor(st/2)+1}… `:'')+parts.slice(st).join(' ')}
+
+/* ---------- Brettprüfung ----------
+   Jede KI-Antwort wird vor dem Anzeigen Satz für Satz mit dem Brett verglichen, egal von welchem Anbieter und Modell (ask → checkText).
+   Findet sich ein Fehler, muss die KI einmal neu schreiben. Was dann noch falsch ist, fällt weg (cutText).
+   Ebene 1 (refCheck): Jede Figur mit Feld, jeder Besitzer („dein“, „sein“, Farbe) und jeder Zug muss belegt sein. Belegt ist, was in der aktuellen
+   Stellung steht oder in einer Stellung vor oder nach einem genannten Zug aus den Folgen der Engine oder aus der Partie.
+   Ebene 2 (relCheck): Angriff, Deckung, Fesselung, Schlagen, Schach, Matt, Gabel, Linien, Freibauern, Rochade, Material, Stand.
+   Ist der Bezug eines Satzes nicht eindeutig, wird nicht geurteilt. Ob ein Plan gut ist, kann die Prüfung nicht sagen. */
+const DETW='(?:[Dd]ein|[Ss]ein|[Uu]nser|[Mm]ein|[Ii]hr|[Kk]ein|[Ee]in|[Dd]ies|[Jj]en|[Jj]ed)(?:e[nmrs]?)?|[Dd]er|[Dd]ie|[Dd]as|[Dd]en|[Dd]em|[Dd]es|[Bb]eiden?|[Zz]wei|[Dd]rei|[Vv]ier|[Aa]lle[nr]?|[Vv]om|[Aa]m|[Zz]um|[Zz]ur';
+const PWORD='Königs?|Damen?|Turm(?:e?s)?|Türmen?|Läufer[sn]?|Springer[sn]?|Bauer[ns]?|Figur(?:en)?';
+const SANP='[KDTLS][a-h]?[1-8]?x?[a-h][1-8](?:=[DTLS])?[+#]?|[a-h]x[a-h][1-8](?:=[DTLS])?[+#]?|[0O]-[0O](?:-[0O])?[+#]?';
+const VOR='(^|[^\\wäöüÄÖÜß-])',NACH='(?![\\wäöüÄÖÜß-])';
+const REF_RE=new RegExp(`${VOR}(?:(${DETW})\\s+((?:(?!(?:${DETW})\\s)[a-zäöüß]+\\s+){0,3}?)|((?:(?:[Ss]chwarz|[Ww]eiß|[Gg]egnerisch|[Uu]ngedeckt)e[nmrs]?\\s+){0,2}))(?:(?:([a-h][1-8])-)?(${PWORD})${NACH}|(${SANP})${NACH})`,'g');
+const SAN_RE=new RegExp(`${VOR}(?:(\\d{1,3}) ?(\\.\\.\\.|…|\\.) ?)?(?:(${SANP})|([a-h][1-8](?:=[DTLS])?))${NACH}`,'g');
+const TYP={k:'k',d:'q',t:'r',l:'b',s:'n',b:'p',f:'*'};
+const plain=s=>s.replace(/[*_`]/g,'').replace(/\s+/g,' ').replace(/(?:Damen|Königs|Zentrums|Zentral|Rand|Flügel)(springer|läufer|turm|türme|bauer)/g,(m,a)=>a[0].toUpperCase()+a.slice(1)).replace(/Pferd(?=[\s,.;:!?)]|$)/g,'Springer').replace(/((?:dein|sein|gegnerisch|de[rnms])(?:e[nmrs]?)? [a-h][1-8]) (?=(?:Bauer|Springer|Läufer|Turm|Dame|König))/gi,'$1-');
+const hue=p=>isW(p)?'w':'b',xy=q=>['abcdefgh'.indexOf(q[0]),8-+q[1]],other=c=>c==='w'?'b':'w';
+/* Text in Sätze teilen: [Anfang, Ende]. „14. Lg5“ und „z. B.“ sind kein Satzende. */
+function sentences(t){const out=[];let a=0;const cut=b=>{if(t.slice(a,b).trim())out.push([a,b]);a=b};
+ for(let i=0;i<t.length;i++){if(t[i]==='\n'){cut(i+1);continue}if(!'.!?'.includes(t[i]))continue;
+  let j=i+1;while(j<t.length&&/[.!?“”"»)*]/.test(t[j]))j++;if(j<t.length&&!/\s/.test(t[j]))continue;
+  if(t[i]==='.'&&/(?:^|[\s(*„])(?:\d{1,3}|z|B|d|h|u|a|o|bzw|ca|Nr|evtl|ggf|vs)$/.test(t.slice(a,i))&&t.slice(j).trim())continue;
+  while(j<t.length&&/[ \t]/.test(t[j]))j++;cut(j);i=j-1}
+ cut(t.length);return out}
+/* C (aus checkCtx): me Farbe des Schülers · base erlaubte Stellungen, aktuelle zuerst · lines Folgen [fen, Züge, aus der Partie?] · seed Engine-Antwort und Frage ·
+   facts Angaben an die KI · v Stand aus Sicht des Schülers · ply Halbzüge bis zur Stellung · whole ganze Partie. Ergebnis: [{i: Nummer des Satzes, m: was nicht stimmt}] */
+function checkText(text,C){const me=C.me,opp=other(me),nodes=[],grids=new Map();
+ for(const[li,[fen,sans,hist,done]]of C.lines.entries()){const t=new Chess(fen);for(const[j,x]of sans.entries()){const f0=t.fen(),m=t.move(en(x.replace(/[+#]/g,'')),{sloppy:true});if(!m)break;
+  nodes.push({k:mvKey(de(m.san)),san:de(m.san),t:m.piece,c:m.color,from:m.from,to:m.to,f0,f1:t.fen(),no:noOf(f0),hist:!!hist,done:!!done&&!j,past:!!(hist||done),first:!j,pre:j?mvKey(sans[j-1]):'',li,j})}}
+ const gr=f=>{if(!grids.has(f))grids.set(f,grid(f));return grids.get(f)},at=(f,q)=>{const[x,y]=xy(q);return gr(f)[y][x]};
+ const isP=(f,q,t,c)=>{const p=at(f,q);return!!p&&(t==='*'||p.toLowerCase()===t)&&(!c||hue(p)===c)};
+ // Stellungen, um die es gehen darf: die aktuelle und die vor und nach jedem genannten Zug
+ const seed=plain(C.seed||''),near=src=>{const F=new Set(),all=new Set([...src.matchAll(SAN_RE)].map(m=>mvKey(m[4]||m[5])));for(const m of src.matchAll(SAN_RE)){const k=mvKey(m[4]||m[5]),no=m[2]?m[2]+(m[3]==='.'?'.':'…'):'',i0=m.index+m[1].length;
+  if(!no&&/^[KDTLS][a-h][1-8]$/.test(m[4]||'')&&C.base.some(f=>isP(f,k.slice(1),TYP[k[0].toLowerCase()]))&&!/(?:Zug|[Mm]it|[Nn]ach|[Ss]tatt|[Dd]urch)\s+$/.test(src.slice(0,i0))&&!/^[+#]?\s*(?:war|spiel|gespiel|zu spiel)/.test(src.slice(i0+m[4].length)))continue;
+  let N=nodes.filter(n=>n.k===k&&!n.hist);if(no){const H=nodes.filter(n=>n.k===k&&n.no===no);if(H.length)N=H}
+  if(!N.length&&m[4])N=nodes.filter(n=>n.k===k&&n.hist).slice(-1);
+  const N0=N.filter(n=>!n.j||n.hist||all.has(n.pre));if(N0.length)N=N0;  // „0-0“ geht sofort und auch am Ende einer Folge: Dann zählt die Stellung von jetzt
+  for(const n of N)if(src!==seed||n.j<2||n.hist){F.add(n.f0);F.add(n.f1)}}return[...F]};  // aus der Engine-Antwort nur der Anfang jeder Folge; tiefere Stellungen erst, wenn die KI den Zug selbst nennt
+ const F=[...new Set([...C.base,...near(plain(text)),...near(seed)])],tief=[...new Set([...F,...nodes.filter(n=>!n.hist&&F.includes(n.f0)||nodes.some(m=>!m.hist&&m.li===n.li&&m.first&&F.includes(m.f1))).map(n=>n.f1)])],K={C,me,opp,nodes,at,isP,cur:C.base[0]};
+ // Felder, von denen c das Feld q angreift: direkt / samt Figuren dahinter auf derselben Linie
+ K.hit=(f,q,c)=>{const[x,y]=xy(q),B=gr(f),A=attackers(B,x,y,c==='w'),B2=B.map(r=>r.slice());for(const[,a,b]of A)B2[b][a]=null;const S=L=>L.map(([,a,b])=>sqn(a,b));return[S(A),S(A.concat(attackers(B2,x,y,c==='w')))]};
+ K.cand=(f,r)=>{if(r.sq)return[r.sq];if(r.move)return r.move.filter(n=>n.f1===f).map(n=>n.to);if(r.q.length)return r.q.filter(q=>isP(f,q,r.t,r.c));const o=[];gr(f).forEach((row,y)=>row.forEach((p,x)=>{if(p&&isP(f,sqn(x,y),r.t,r.c))o.push(sqn(x,y))}));return o};
+ K.truth=q=>{if(C.whole)return'das kam in der Partie so nicht vor';const p=at(K.cur,q);if(!p)return`${q} ist leer`;const d=p.toLowerCase()==='q';return`auf ${q} steht ${d?'eine':'ein'} ${hue(p)==='w'?'weiße':'schwarze'}${d?'':'r'} ${NAME[p.toLowerCase()]} (gehört ${hue(p)===me?'dem Schüler':'dem Gegner'})`};
+ const out=[];let vor='';
+ sentences(text).forEach(([a,b],i)=>{const s=plain(text.slice(a,b)).trim();
+  // „jetzt“, „aktuell“: nur die Stellung auf dem Brett und die Züge aus diesem und dem vorigen Satz, nicht die Stellung vor dem besprochenen Zug
+  const N=/\b(?:nun|jetzt|aktuell|derzeit|momentan|zurzeit|im Moment)\b/i.test(s)&&!/\b(?:war\w*|wurde\w*|hatte\w*|hätte\w*|wäre\w*|würde\w*|dann|danach|wenn)\b/.test(s)||!/\b(?:war\w*|wurde\w*|hatte\w*|hätte\w*|wäre\w*|würde\w*|dann|danach|wenn|nach)\b/i.test(s)?[...C.base,...near(vor+' '+s)]:/\b(?:dann|danach|später|anschließend|am Ende)\b/i.test(s)?tief:F;K.any=fn=>N.some(fn);vor+=' '+s;
+  const bad=m=>{if(!out.some(o=>o.i===i&&o.m===m))out.push({i,m})};if(s)relCheck(s,refCheck(s,K,bad),K,bad)});
+ return out}
+/* Ebene 1: Figuren und Züge eines Satzes finden und prüfen */
+function refCheck(s,K,bad){const{me,opp,nodes,isP,any,truth}=K,refs=[];let end=0;
+ // Spricht der Teilsatz um die Figur von einem Zug, darf das Feld auch ihr Ziel sein
+ const movy=r=>{const a=s.slice(0,r.st).split(/[,;:–]/).pop(),b=s.slice(r.en).split(/[,;:–]/)[0];return/\b(?:nach|zieh\w*|zög\w*|stell\w*|setz\w*|bring\w*|entwickel\w*|schl[aä]g\w*|spiel\w*|komm\w*|spring\w*|geh\w*|Manöver|aktivier\w*|platzier\w*|verleg\w*|hol\w*|kann\w*|könn\w*|möglich\w*|würde\w*|dann|danach|wär\w*|hätte\w*|Zug)\b/i.test(a+' '+b)||/\b(?:mit|durch)\s+$/i.test(a)};
+ for(const m of s.matchAll(REF_RE)){const st=m.index+m[1].length;if(st<end)continue;const det=(m[2]||'').toLowerCase(),adj=((m[3]||'')+(m[4]||'')).toLowerCase();let e=m.index+m[0].length,rest=s.slice(e),mm;
+  const r={st,det,adj,neg:/^kein/.test(det),q:[],to:[],move:null},w=det+' '+adj,eat=()=>{e+=mm[0].length;rest=rest.slice(mm[0].length)};
+  const poss=/(?:^|\s)(?:dein|unser|mein)/.test(w)?me:/(?:^|\s)sein/.test(w)?opp:null;let c=/schwarz(?!feld)/.test(adj)?'b':/weiß(?!feld)/.test(adj)?'w':/gegnerisch/.test(adj)?opp:null;
+  if(poss&&c&&poss!==c&&/schwarz|weiß/.test(adj)){bad(`„${s.slice(st,e)}“: Der Schüler spielt ${colorName(me)}, der Gegner ${colorName(opp)}`);c=null}else c=c||poss;
+  if(m[6]){r.t=TYP[m[6][0].toLowerCase()];if(m[5])r.q.push(m[5]);
+   const gen=x=>{if((mm=/^\s+(?:(?:deines|unseres|des|vom|von deinem|von dem)\s+(?:Gegners?|(Schüler)s?)|von\s+(Schwarz|Weiß)|des\s+(Schwarzen|Weißen))(?![\wäöüß])/.exec(rest))&&!(x&&/^\s+v/.test(mm[0]))){const f=mm[2]||mm[3];c=f?(f[0]==='S'?'b':'w'):mm[1]?me:opp;eat()}};gen();
+   if(mm=/^(?:\s+|\s*\()(?:(?:(auf|von|bei|in|aus)(?:\s+(?:dem|das))?|vom|aufs|am)(?:\s+Felde?)?\s+|Feld\s+)?([KDTLS]?)([a-h][1-8])(?![\wäöüß-])\)?((?:\s*(?:,|und|oder|sowie)\s*(?:auf\s+)?[a-h][1-8](?![\wäöüß-]))*)/.exec(rest)){
+     const Q=[mm[3],...(mm[4].match(/[a-h][1-8]/g)||[])];
+     // „zusammen mit der Dame auf f7 zielt“: Ziel, nicht Standort
+     if(mm[1]==='auf'&&!Q.some(q=>any(f=>isP(f,q,r.t,c)))&&/^\s*(?:\S+\s+){0,2}?(?:ab)?(?:ziel|schiel|blick|drück|einwirk|angreif|anvisier|Druck)/.test(rest.slice(mm[0].length))){r.aim=Q;eat()}
+     else if(!mm[2]||TYP[mm[2].toLowerCase()]===r.t){r.q.push(...Q);eat();gen(1)}}
+   else if(mm=/^\s+(?:steht|stehen|sitzt|sitzen|wartet|befindet sich|befinden sich|ist|sind|war|bleibt)\s+((?:(?!\b(?:und|aber|weil|dass|wenn|während|der|die|das|den|dem|dein\w*|sein\w*|im|in)\b)[^.,;:!?()\d]){0,30}?)(?:auf|bei)\s+(?:dem\s+Feld\s+)?([a-h][1-8](?:\s*(?:,|und|sowie)\s*(?:auf\s+)?[a-h][1-8])*)(?![\wäöüß-])/.exec(rest)){if(/\bnicht\b/.test(mm[1]))r.neg=!r.neg;r.q.push(...mm[2].match(/[a-h][1-8]/g))}
+   else if(mm=/^\s+auf der (?:(?:halb)?offenen )?([a-h])-Linie/.exec(rest)){if(!any(f=>grid(f).some(R=>{const p=R['abcdefgh'.indexOf(mm[1])];return p&&(r.t==='*'||p.toLowerCase()===r.t)&&(!c||hue(p)===c)})))bad(`„${s.slice(st,e)}${mm[0]}“ stimmt nicht: Dort steht keine solche Figur`)}
+   else if(mm=/^,\s+(?:der|die|das)\s+([^.,;:!?()\d]{0,25}?)auf\s+([a-h][1-8])\s+(?:steht|stehen|sitzt|wartet)/.exec(rest))r.q.push(mm[2]);
+   if(mm=/^\s+((?:(?!\b(?:und|aber|der|die|das|den|dem|dein\w*|sein\w*)\b)[^.,;:!?()\d]){0,25}?)(?:nach|aufs? Feld|auf das Feld|zum Feld)\s+([KDTLS]?)([a-h][1-8])(?![\wäöüß-])/.exec(rest))r.to.push(mm[3])}
+  else{const k=mvKey(m[7]),pl=/^([KDTLS])([a-h][1-8])$/.exec(k);r.san=m[7];r.key=k;r.t=/^[KDTLS]/.test(k)?TYP[k[0].toLowerCase()]:'p';
+   // „Sf6“ ist ein Standort, wenn dort so eine Figur steht, sonst ein Zug. „Dein Sf6“ mit falschem Besitzer bleibt ein Standort und fällt unten auf.
+   if(pl&&!/x/.test(m[7])&&any(f=>isP(f,pl[2],r.t))&&(any(f=>isP(f,pl[2],r.t,c))||!nodes.some(n=>n.k===k&&!n.hist&&n.c===c)))r.q.push(pl[2]);
+   r.mv=nodes.filter(n=>n.k===k);if(!r.q.length)r.move=r.mv}
+  r.c=c;r.en=end=e;r.lab=s.slice(st,e);refs.push(r)}
+ // „Auf d5 steht (k)ein Springer“: nur wenn das Feld nicht schon zu einer Figur davor gehört
+ for(const m of s.matchAll(/[Aa]uf\s+(?:dem Feld\s+)?([a-h][1-8])\s+(?:steht|stehen|sitzt|befindet sich|hast du|hat (?:er|Schwarz|Weiß|dein Gegner|der Gegner))\s+/g)){if(refs.some(r=>r.st<=m.index&&r.en>m.index))continue;
+  const e=m.index+m[0].length,r=refs.find(r=>r.st>=e&&r.st-e<25);if(r&&!r.q.length&&!r.san&&!/[,;:]|\b(?:mit|von|vom|durch|vor|neben|hinter|im|des|der)\b/.test(s.slice(e,r.st)))r.q.push(m[1])}
+ for(const m of s.matchAll(/(?:^|[^\wäöüß])([NQRB][a-h]?[1-8]?x?[a-h][1-8]|[♔-♟]\s?[a-h]?[1-8]?)/g))bad(`„${m[1]}“: Nur deutsche Kurznotation wie Sf3 oder Dxd5`);
+ // „Mit deinem Zug fxg3 hast du …“, „Du hast Sxe4 gespielt“: Der Zug muss wirklich gespielt sein
+ const past=!/\b(?:hätte\w*|wäre\w*|würde\w*|könnte\w*|kann\w*|wenn|falls|sobald|dann|danach|nicht|statt\w*|sollte\w*)\b/i.test(s)&&nodes.some(n=>n.hist||n.done);
+ if(past)for(const r of refs)if(r.key&&!nodes.some(n=>(n.hist||n.done)&&n.k===r.key)){const a=s.slice(0,r.st).replace(/\d{1,3} ?(?:\.\.\.|…|\.) ?$/,''),b=s.slice(r.en).split(/[,;:–]| und | aber /)[0],pp=/\b(?:\w*ge\w{2,}(?:t|en)|(?:be|ver|er|ent|zer|über)\w{2,}(?:t|en)|\w+iert)\b/;
+  if(/\b(?:[Dd]ein|[Ss]ein)(?:em|en|e[rs])?\s+(?:[a-zäöüß]+\s+)?Zug\s+$/.test(a)&&/\b(?:hat|hast|war)\b/.test(b)||/\b[Mm]it\s+$/.test(a)&&/^\W*(?:hat|hast)\b/.test(b)&&pp.test(b)||/\b(?:hat|hast)\b[^,;:–]*$/.test(a)&&/\bgespielt\b/.test(b)){r.bad=true;bad(`${r.san} wurde nicht gespielt`)}}
+ for(const r of refs){const lab=s.slice(r.st,r.en),no=m=>{r.bad=true;bad(m)},same=n=>(r.t==='*'||n.t===r.t)&&(!r.c||n.c===r.c);
+  if(r.san){const nr=/(\d{1,3}) ?(\.\.\.|…|\.) ?$/.exec(s.slice(0,r.st));
+   if(!r.q.length&&!r.move.length&&!K.C.seed.includes(r.san)&&!(K.C.facts||'').includes(r.san))no(/x|=|-/.test(r.san)?`Der Zug ${r.san} kommt in den Angaben nicht vor`:`${r.san}: Dort steht keine solche Figur, und der Zug kommt in den Angaben nicht vor (${truth(r.key.slice(1))})`);
+   else if(r.q.length&&r.c&&!any(f=>isP(f,r.q[0],r.t,r.c)))no(`„${lab}“ stimmt nicht: ${truth(r.q[0])}`);
+   else if(nr){const x=nr[1]+(nr[2]==='.'?'.':'…'),y=r.san.replace(/[+#]/g,'');let N=nodes.filter(n=>n.k===r.key);const E=N.filter(n=>n.san.replace(/[+#]/g,'')===y);if(E.length)N=E;if(N.length&&!N.some(n=>n.no===x))no(`„${x} ${r.san}“: falsche Zugnummer, richtig ist ${N[0].no} ${N[0].san}`)}
+   continue}
+  for(const q of r.q){if(r.neg){if(!any(f=>!isP(f,q,r.t,r.c)))no(`„${lab}“ stimmt nicht: ${truth(q)}`);continue}
+   if(any(f=>isP(f,q,r.t,r.c))||movy(r)&&nodes.some(n=>n.to===q&&same(n)&&!n.hist&&(n.first||/^\s*(?:\S+\s+)?(?:schl[aä]g|schachmatt|matt|zu setzen|zieh|spring|komm)/.test(s.slice(r.en)))))continue;
+   no(`„${lab}“ stimmt nicht: ${truth(q)}`)}
+  for(const q of r.to)if(!r.neg&&!nodes.some(n=>n.to===q&&same(n))&&!any(f=>isP(f,q,r.t,r.c)))no(`„${lab} … nach ${q}“ kommt in den Angaben nicht vor`);
+  if(r.aim)for(const q of r.aim)if(!any(f=>K.cand(f,r).some(p=>K.hit(f,q,hue(K.at(f,p)))[1].includes(p))))no(`„${lab}“ stimmt nicht: Diese Figur greift ${q} nicht an`);
+  if(!r.q.length&&!r.neg&&!'*k'.includes(r.t)&&r.c&&/^(?:dein|sein|unser)/.test(r.det)&&!any(f=>K.cand(f,r).length)&&!/geschlagen|verloren|getauscht|verlier|fehlt|weg\b|ohne|opfer/i.test(s))no(`${colorName(r.c)} hat keine${r.t==='q'?'':'n'} ${r.t==='p'?'Bauern':NAME[r.t]} mehr`)}
+ return refs}
+/* Ebene 2: Der Satz wird auf Platzhalter ⟨n⟩ verkürzt und in Teilsätze zerlegt. f = gebeugtes Verb, p = Partizip */
+const REL={att:{f:/\bgreif(?:t|st|en|e)\b(?=.*\ban\b)|\bangreif(?:t|st|en)\b|\bbedroh(?:t|st|en)\b|\battackier(?:t|st|en)\b|\banvisier(?:t|st|en)\b|\bschläg(?:t|st)\b/,p:/\b(?:angegriffen|bedroht|attackiert|anvisiert)\b/},
+ def:{f:/\bdeck(?:t|st|en)\b|\b(?:be)?schütz(?:t|st|en)\b|\bverteidig(?:t|st|en)\b/,p:/\b(?:gedeckt|(?:be|ge)schützt|verteidigt)\b/},
+ pin:{f:/\bfesseln?(?:t|st)?\b/,p:/\bgefesselt\b/}};
+const ZAHL={beid:2,zwei:2,drei:3,vier:4};
+function relCheck(s,R,K,bad){const{me,opp,nodes,at,any,hit,cand,cur,C}=K,refs=R.slice();
+ const vor=K.last,geg=K.geg;K.last=K.geg=null;if(/\?["“)]?$/.test(s)||/\bob\b/.test(s))return;
+ // weitere Beteiligte: Seiten und bloße Felder
+ for(const m of s.matchAll(new RegExp(`${VOR}((?:[Dd]ein(?:em|en|es)?|[Dd]er|[Dd]em|[Dd]en|[Dd]es)\\s+Gegners?|Schwarz|Weiß|[Dd]u|[a-h][1-8])${NACH}`,'g'))){const st=m.index+m[1].length,en=st+m[2].length,w=m[2];if(refs.some(r=>st<r.en&&en>r.st))continue;
+  refs.push(/^[a-h][1-8]$/.test(w)?{st,en,sq:w,det:'',adj:'',q:[]}:{st,en,side:1,t:'*',q:[],det:/^[Dd]e[nms]|[nms]\s/.test(w)?'dem':'',adj:'',c:/Gegner/.test(w)?opp:w==='Schwarz'?'b':w==='Weiß'?'w':me})}
+ refs.sort((x,y)=>x.st-y.st);let z='',p=0;refs.forEach((r,n)=>{z+=s.slice(p,r.st)+`⟨${n}⟩`;p=r.en;r.n=ZAHL[(/^(beid|zwei|drei|vier)/.exec(r.det)||/(beid|zwei|drei|vier)\w*\s+$/i.exec(s.slice(0,r.st))||[])[1]]||1});z+=s.slice(p);
+ // Fall aus dem Artikel, bei männlichen Figuren eindeutig: n = wer?, a = wen?
+ const kase=r=>r.side?(r.det?'d':'n'):r.t==='q'||!r.det?'':/^(?:der|dein|sein|ein|unser|dieser|kein)$/.test(r.det)?'n':/^(?:den|deinen|seinen|einen|unseren|diesen|keinen)$/.test(r.det)?'a':/m$/.test(r.det)?'d':'';
+ z=z.replace(/⟨(\d+)⟩((?:, ⟨\d+⟩)*),? (?:und|oder|sowie|als auch|und auch) (?:auf |von )?⟨(\d+)⟩/g,(m,a,mid,b)=>{const L=[+a,...(mid.match(/\d+/g)||[]).map(Number),+b];return new Set(L.map(n=>kase(refs[n])).filter(Boolean)).size>1?m:`⟨${L.join('+')}⟩`});
+ // Redewendungen auf die geprüften Verben zurückführen
+ z=z.replace(/\b(?:ins Visier genommen|unter Druck gesetzt)\b/g,'angegriffen').replace(/\b(?:nimmt|nimmst|nehmen|hat|hast|haben|setzt|setzen)\b([^,;:()]*?)\s(?:ins Visier|im Visier|unter Druck)(?![\wäöü])/g,'bedroht$1')
+  .replace(/\b(steh(?:t|en)|stand|ist|sind|war|gerät|geraten)\b([^,;:()]*?)\s(?:im Visier|ins Visier|unter Beschuss|im Fadenkreuz)(?![\wäöü])/g,'$1$2 angegriffen').replace(/( angegriffen )(⟨[\d+]+⟩)/g,(m,a,b)=>/^(?:de[rs]|\w+e[rs])$/.test(refs[parseInt(b.slice(1))].det)?a+'von '+b:m).replace(/\bunge(?:de)*deck(?:el|er|en)*t/g,'ungedeckt');
+ const nm=L=>L.map(r=>r.sq||r.lab||s.slice(r.st,r.en)).join(' und '),king=L=>L.some(r=>r.t==='k');
+ const who=(f,a,h)=>a.side||a.t==='*'&&!a.q.length?h.length>=(a.n||1):cand(f,a).some(x=>h.includes(x));
+ const okAtt=(f,A,O)=>O.every(o=>cand(f,o).some(q=>{const pc=at(f,q);return A.every(a=>(a.c?[a.c]:pc?[other(hue(pc))]:['w','b']).some(c=>pc&&hue(pc)===c?!!o.sq:who(f,a,hit(f,q,c)[1])))}));
+ const quer=(ok,f,A,O)=>A.length>1&&O.length>1?O.every(o=>A.some(a=>ok(f,[a],[o])))&&A.every(a=>O.some(o=>ok(f,[a],[o]))):ok(f,A,O);
+ const okDef=(f,A,O,only)=>O.every(o=>cand(f,o).some(q=>{const pc=at(f,q);return A.every(a=>{return(pc?[hue(pc)]:a.c?[a.c]:['w','b']).some(c=>(!a.c||a.c===c)&&who(f,a,hit(f,q,c)[1]))})&&(!only||hit(f,q,hue(pc||'P'))[0].every(x=>A.some(a=>a.side||a.t==='*'||cand(f,a).includes(x))))}));
+ // Felder der Figur o, an denen die Eigenschaft gilt
+ const prop={att:(f,o,n=1)=>cand(f,o).filter(q=>at(f,q)&&hit(f,q,other(hue(at(f,q))))[0].length>=n),def:(f,o,n=1)=>cand(f,o).filter(q=>at(f,q)&&hit(f,q,hue(at(f,q)))[0].length>=n),
+  und:(f,o)=>cand(f,o).filter(q=>at(f,q)&&!hit(f,q,hue(at(f,q)))[0].length),free:(f,o)=>cand(f,o).filter(q=>at(f,q)&&!hit(f,q,other(hue(at(f,q))))[0].length),
+  hang:(f,o)=>cand(f,o).filter(q=>{const p=at(f,q);if(!p)return false;const A=hit(f,q,other(hue(p)))[0];return A.length&&(!hit(f,q,hue(p))[0].length||Math.min(...A.map(x=>VAL[at(f,x).toLowerCase()]||100))<VAL[p.toLowerCase()])}),
+  pin:(f,o)=>{const Z=pins(f).map(x=>x.sq);return cand(f,o).filter(q=>Z.includes(q))}};
+ const has=(k,O,n)=>any(f=>O.every(o=>o.sq&&!at(f,o.sq)||prop[k](f,o,n).length));
+ const real=O=>{if(C.whole)return'';const q=O.flatMap(o=>cand(cur,o)).find(q=>at(cur,q));if(!q)return'';const h=hue(at(cur,q)),l=c=>hit(cur,q,c)[0].map(x=>pn(at(cur,x),...xy(x))).join(', ')||'niemand';return` (${q}: angegriffen von ${l(other(h))}; gedeckt von ${l(h)})`};
+ const must=(ok,msg,O)=>{if(!ok)bad(msg+(O?real(O):''))};
+ for(const r of refs)if(r.adj&&!r.bad&&!r.neg){const L=`„${s.slice(r.st,r.en)}“`;
+  if(/ungedeckt|ungeschützt/.test(r.adj))must(has('und',[r]),`${L} ist gedeckt`,[r]);
+  if(/gefesselt/.test(r.adj))must(has('pin',[r]),`${L} ist nicht gefesselt`);
+  if(/(?:^|\s)(?:angegriffen|bedroht|gefährdet)e/.test(r.adj)&&r.t!=='k')must(has('att',[r])||nodes.some(n=>!n.hist&&prop.att(n.f1,r).length),`${L} wird nicht angegriffen`,[r])}
+ // Teilsätze
+ const cl=[];for(const part of z.split(/([,;:()–—]| und (?!⟨[\d+]+⟩(?: ⟨|,| und|\.|$))| aber | sondern | doch | denn )/)){if(/^(?:[,;:()–—]| und | aber | sondern | doch | denn )$/.test(part))cl.push({sep:part.trim(),t:''});else if(cl.length)cl.at(-1).t+=part;else cl.push({sep:'',t:part})}
+ let prev=/^(?:(?:Weil|Da|Denn|Wenn|Aber|Doch|Und)\s+)?(?:er|sie|dieser|diese)\b/i.test(s)?vor:null,ante=null,ihn=prev||[],hatte=false;const aux=/\b(?:hat|hast|haben|hatte\w*|hätte\w*)\b/;  // Subjekt des vorigen Teilsatzes, am Satzanfang alle Figuren des Satzes davor; Figur vor dem Komma (für „…, der ihn angreift“); wen „ihn“ meinen kann
+ for(const{sep,t}of cl){const w=t.replace(/⟨[\d+]+⟩/g,'§'),gs=[];let k=-1;
+  for(const m of t.matchAll(/(?:\b(mit|von|vom|durch|auf|nach|an|bei|zu|für|gegen|neben|hinter|vor|aus|in|ohne|um|zwischen|über|statt|trotz|wegen|dank|samt|Zug|Zuge?s)\s+(?:nur\s+|allein\s+|gleich\s+|direkt\s+|beiden?\s+|zwei\s+|drei\s+|vier\s+|eine[mnr]?\s+|\d{1,3} ?(?:\.\.\.|…|\.) ?)*)?⟨([\d+]+)⟩/gi)){const L=m[2].split('+').map(n=>refs[+n]);k=w.indexOf('§',k+1);
+   gs.push({L,wp:k,pre:(m[1]||(/^(vom|am|zum|zur)$/.exec(L[0].det)||[])[1]||'').toLowerCase()})}
+  const isRel=sep===','&&/^\s*(der|die|das|den)\b/.exec(t),fig=g=>!g.L.every(r=>r.side),bare=gs.filter(g=>!g.pre),by=gs.filter(g=>/^(?:von|vom|durch)$/.test(g.pre)),sides=/\bvon (?:gleich )?(zwei|drei|vier) Seiten\b/.exec(w);
+  const pro=/^\s*(?:weil|da|dass|wenn|denn|aber|doch|und)?\s*(er|sie|dieser|diese)\b/i.exec(w),mask=L=>L&&L.length===1&&!L[0].sq&&!L[0].side&&L[0].t!=='q',fits=L=>/^(?:er|dieser)$/i.test(pro[1])?mask(L):L&&L.length===1&&L[0].t==='q',rel=isRel&&(isRel[1]==='die'?ante:mask(ante)?ante:null),
+   wer=pro?[...new Set([...(prev||[]),...ihn])].map(r=>[r]).filter(fits).slice(/^dies/i.test(pro[1])?-1:0):[sep==='und'||sep==='aber'?prev&&kase(prev[0])!=='a'&&prev:rel].filter(Boolean),back=wer[0]||null,
+   ziel=()=>{const g=bare.find(fig);return g?[g.L]:wer};  // wer: alle Figuren, die „er“/„sie“ meinen kann. Stimmt der Satz für eine davon, geht er durch
+  const rat=/^\s*(?:dass|damit)\b/.test(w)&&/\b(?:[Aa]cht\w*|[Ss]org\w*|[Pp]ass\w*|[Vv]ermeid\w*|[Vv]erhinder\w*|[Pp]rüf\w*|darauf|dafür|damit)\b/.test(z),neg=/\b(?:nicht|kein\w*|nie\w*|weder|nichts|kaum)\b/.test(w)||gs.some(g=>g.L.some(r=>r.neg)),modal=/\b(?:würdest?|würden|hätte\w*|wäre\w*|könnte\w*|sollte\w*|wollte\w*|möchte\w*|kann|kannst|können|musst|muss|soll|will|willst|darf|um|zu)\b/.test(w);
+  const ask=/\b(?:welche\w*|wer|wen|wem|was|wohin|womit|wie viele)\b/i.test(w)||/\b(?:wie|wo)\b/i.test(w)&&gs.filter(fig).length<2&&!/^\s*wo (?:er|sie|es)\b/.test(w);
+  if(!ask&&!gs.some(g=>g.L.some(r=>r.bad)))for(const kind of['att','def','pin']){const V=REL[kind],pm=V.p.exec(w),fm=V.f.exec(w);if(!pm&&!fm)continue;
+   const perf=pm&&(aux.test(w)||sep==='und'&&!/\b(?:wird|werden|wurde\w*|ist|sind|war\w*|steht|stehen|bleibt)\b/.test(w)&&hatte),passive=pm&&!perf&&(!fm||fm[0]!==pm[0]||by.length||/\b(?:wird|werden|ist|sind|wurde\w*|steht|stehen|bleibt|war\w*)\b/.test(w));
+   const wort={att:'angegriffen',def:'gedeckt',pin:'gefesselt'}[kind];let S1=null,O=null;
+   const ort=passive&&/^\s*(?:auf dem|wo)\s+(?:er|sie|es)\b/.test(w)&&!neg&&kind!=='pin'&&refs.filter(r=>r.mv&&r.mv.length);  // „auf ein Feld, auf dem sie … bedroht wird“: das Feld nach dem genannten Zug
+   if(ort&&ort.length===1){const S1=by.flatMap(g=>g.L),o=n=>[{sq:n.to,q:[],t:'*'}];if(!S1.some(r=>r.bad))must(ort[0].mv.some(n=>S1.length?(kind==='att'?okAtt:okDef)(n.f1,S1,o(n)):prop[kind](n.f1,o(n)[0]).length),`Nach ${ort[0].san} wird die Figur dort nicht${S1.length?` von „${nm(S1)}“`:''} ${wort}`);continue}
+   if(passive){const Z=ziel().filter(O=>!O.some(r=>r.bad||r.sq&&kind==='pin')&&!(king(O)&&(kind==='def'||/Visier|Beschuss|Fadenkreuz|unter Druck/.test(s))));if(!Z.length)continue;
+    const n=sides?ZAHL[sides[1]]:/\b(?:doppelt|zweifach|zweimal)\b/.test(w)?2:1,soft=/ausreichend|genügend|genug|gut |richtig|sicher|zu wenig|schlecht|mehr/.test(w),nur=/\bnur\s+(?:noch\s+)?(?:von|vom|durch)\b|\b(?:von|vom|durch)\s+nur\b/.test(t),S1=by.flatMap(g=>g.L);
+    const mangel=O=>kind==='pin'?neg||!king(O)&&has('pin',O)?'':`„${nm(O)}“ ist nicht gefesselt`
+     :neg?rat||by.length||kind==='def'&&soft||has(kind==='def'?'und':'free',O)?'':`„${nm(O)}“ wird doch ${wort}`+real(O)
+     :(!by.length||n>1)&&!has(kind,O,n)?`„${nm(O)}“ wird nicht${n>1?` ${n}-mal`:''} ${wort}`+real(O)
+     :by.length&&!any(f=>kind==='att'?okAtt(f,S1,O):okDef(f,S1,O,nur))?`„${nm(O)}“ wird nicht${nur?' (nur)':''} von „${nm(S1)}“ ${wort}`+real(O):'';
+    const M=Z.map(mangel);must(M.includes(''),M[0]);continue}
+   if(neg||modal&&!(kind==='pin'))continue;const vi=perf?w.length:fm.index,B=bare.filter(g=>g.wp<vi),A=bare.filter(g=>g.wp>vi);
+   if(A.length){const b=B.at(-1);  // Verb vor dem Objekt
+    if(b&&kase(b.L[0])==='a'){O=b.L;S1=A[0].L}else if(b){S1=b.L;O=A[0].L}
+    else if(A.length>1){[S1,O]=[A[0].L,A[1].L];if(kase(S1[0])==='a'&&kase(O[0])!=='a')[S1,O]=[O,S1]}
+    else if(kase(A[0].L[0])!=='n'||A[0].L[0].sq){O=A[0].L;S1=back;const m=gs.find(g=>g.wp<vi&&/^(?:mit|durch)$/.test(g.pre));if(!S1&&m)S1=m.L}}
+   else if(B.length>1){[S1,O]=[B.at(-2).L,B.at(-1).L];if(kase(S1[0])==='a'||kase(O[0])==='n')[S1,O]=[O,S1]}  // Verb am Ende
+   else if(B.length&&isRel){if(!rel)continue;const k=kase(B[0].L[0]),r=isRel[1];if(r==='der'||r!=='den'&&k==='a'){S1=ante;O=B[0].L}else if(r==='den'||k==='n'){O=ante;S1=B[0].L}}
+   else if(B.length&&(kase(B[0].L[0])==='a'||pro&&/^(?:er|dieser)$/i.test(pro[1])&&back&&kase(B[0].L[0])!=='n')){O=B[0].L;S1=back;const m=gs.find(g=>/^(?:mit|durch)$/.test(g.pre));if(m)S1=m.L}
+   else if(B.length&&/\bihn\b/.test(w)&&!/schl/.test(fm?fm[0]:'')&&fig(B[0])){const L=ihn.filter(r=>mask([r])&&!B[0].L.includes(r));if(L.length&&!L.some(r=>r.bad)&&!B[0].L.some(r=>r.bad))must(any(f=>L.some(o=>quer(kind==='att'?okAtt:okDef,f,B[0].L,[o]))),`„${nm(B[0].L)}“ ${kind==='att'?'greift':'deckt'} „${nm(L)}“ nicht${kind==='att'?' an':''}`,L);continue}
+   if(!O||O.some(r=>r.side||r.bad)||S1&&S1.some(r=>r.bad))continue;
+   if(kind==='pin'){must(!king(O)&&(has('pin',O)||modal&&nodes.some(n=>O.every(o=>prop.pin(n.f1,o).length))),`„${nm(O)}“ ist nicht gefesselt`);continue}
+   if(kind==='def'&&(king(O)||/schütz/.test(fm&&fm[0]||pm[0])&&S1&&S1.some(r=>r.move)))continue;
+   if(!S1){if(kind==='att'&&!king(O))must(has('att',O),`„${nm(O)}“ wird nicht angegriffen`,O);continue}
+   if(king(O)&&S1.some(r=>r.side))continue;
+   must((S1===back?wer.concat(geg&&/^\s*er$/i.test((pro||[])[0])?[[geg]]:[]):[S1]).some(S=>any(f=>quer(kind==='att'?okAtt:okDef,f,S,O))),`„${nm(S1)}“ ${kind==='att'?'greift':'deckt'} „${nm(O)}“ nicht${kind==='att'?' an':''}`,O)}
+  if(!/\b(?:nicht|kein\w*|wäre|würde|stünde)\b/.test(w)&&!gs.some(g=>g.L.some(r=>r.bad))){const Z=ziel().filter(O=>!O.some(r=>r.sq||r.t==='k'||r.bad));if(Z.length){
+    if(/\b(?:ungedeckt|ungeschützt|schutzlos|ohne (?:jede\w* |jeglich\w* )?(?:Schutz|Deckung|Unterstützung))\b/.test(w))must(Z.some(O=>has('und',O)),`„${nm(Z[0])}“ ist gedeckt`,Z[0]);
+    if(/\bhäng(?:t|en)\b(?!.*\b(?:ab|davon|an|am)\b)/.test(w)&&!gs.some(g=>/^a[nm]$/.test(g.pre)))must(Z.some(O=>has('hang',O)),`„${nm(Z[0])}“ hängt nicht`,Z[0])}}
+  const real1=nodes.some(n=>n.past),hold=fn=>any(fn)||nodes.some(n=>!n.hist&&fn(n.f1)),clean=L=>L&&!L.some(r=>r.bad||r.sq);
+  if(!neg&&!ask&&!/en passant|e\.\s?p\.|Vorbeigehen/.test(s)){
+   if(/\b(?:kann|kannst|können|könnte\w*|konnte\w*|zu)\b/.test(w)&&/\b(?:weg|ab|heraus|raus)?(?:schlagen|zuschlagen|erobern)\b/.test(w)&&!gs.some(g=>/^(?:mit|durch)$/.test(g.pre))){let O=bare.filter(g=>fig(g)&&kase(g.L[0])!=='n').at(-1),S1=bare.find(g=>g!==O&&g.wp<(O?O.wp:0)&&!/[ad]/.test(kase(g.L[0])));
+    if(O&&clean(O.L)&&!king(O.L)&&(!S1||clean(S1.L)))must(hold(f=>S1?quer(okAtt,f,S1.L,O.L):O.L.every(o=>prop.att(f,o).length)),S1?`„${nm(S1.L)}“ kann „${nm(O.L)}“ nicht schlagen`:`„${nm(O.L)}“ kann nicht geschlagen werden`,O.L)}
+   // „hat deinen Bauern a2 mit dem Bauern b3 geschlagen“: So einen Zug muss es geben
+   if(/\b(?:hat|hast|haben)\b/.test(w)&&/\bgeschlagen\b/.test(w)){const M=gs.filter(g=>fig(g)&&(g.pre==='mit'||!g.pre&&kase(g.L[0])==='n')).flatMap(g=>g.L),O=bare.filter(g=>fig(g)&&kase(g.L[0])!=='n').at(-1);
+    if(O&&clean(O.L)&&clean(M)&&!M.some(r=>r.san)){const is=(r,p,Q)=>p&&(r.t==='*'||r.t===p.toLowerCase())&&(!r.c||r.c===hue(p))&&(!r.q.length||r.q.some(q=>Q.includes(q)));
+     must(nodes.some(n=>/x/.test(n.san)&&(n.past||!real1)&&O.L.some(o=>is(o,at(n.f0,n.to)||(n.c==='w'?'p':'P'),[n.to]))&&M.every(r=>is(r,at(n.f1,n.to),[n.from,n.to])||is(r,at(n.f0,n.from),[n.from,n.to]))),`„${nm(O.L)}“ wurde nicht${M.length?` von „${nm(M)}“`:''} geschlagen`)}}
+   if(/\bgeschlagen\s+(?:werden|wird|wurde)\b/.test(w)&&by.length){const Z=ziel().filter(O=>clean(O)&&!king(O)),S1=by.flatMap(g=>g.L);if(Z.length&&clean(S1))must(Z.some(O=>hold(f=>okAtt(f,S1,O))),`„${nm(S1)}“ kann „${nm(Z[0])}“ nicht schlagen`,Z[0])}
+   if(/\b(?:gefährdet|in (?:großer |akuter |direkter )?Gefahr)\b/.test(w)&&/\b(?:ist|sind|steht|stehen|bleibt|war)\b/.test(w)){const Z=ziel().filter(O=>clean(O)&&!king(O)&&O.every(r=>r.q.length));if(Z.length)must(Z.some(O=>hold(f=>O.every(o=>prop.att(f,o).length))),`„${nm(Z[0])}“ ist nicht gefährdet`,Z[0])}}
+  // „die Dame mit Sxf6 schlagen“: Zug oder Figur müssen genau das können
+  if(!neg&&/\b(?:weg|zu)?(?:schlag(?:en|e)?|schläg(?:t|st)|geschlagen|schnappen)\b/.test(w)){const m=gs.find(g=>/^(?:mit|durch)$/.test(g.pre)&&fig(g)),o=bare.filter(g=>fig(g)&&g!==m&&kase(g.L[0])!=='n'&&!g.L.some(r=>r.san||r.c===me&&!r.q.length)).at(-1);
+   if(m&&o&&!m.L.concat(o.L).some(r=>r.bad||r.sq))for(const r of m.L){if(r.san&&!r.q.length){if(r.move.length)must(r.move.some(n=>{const p=at(n.f0,n.to);return p&&o.L.some(x=>(x.t==='*'||x.t===p.toLowerCase())&&(!x.c||x.c===hue(p)))}),`${r.san} schlägt nicht „${nm(o.L)}“`)}
+     else if(!king([r])||o.L.length===1)must(any(f=>okAtt(f,[r],o.L)),`„${nm([r])}“ kann „${nm(o.L)}“ nicht schlagen`,o.L)}}
+  if(!neg&&/\bim Schach\b/.test(w)&&/\b(?:steh(?:t|st|en)|ist|bist)\b/.test(w)){const g=bare[0],c=g&&g.L.length===1&&!g.L[0].sq&&(g.L[0].side||g.L[0].t==='k')?g.L[0].c:!g&&pro&&/^er$/i.test(pro[1])&&!wer.some(L=>L[0].t==='k')?opp:null;if(c)must(any(f=>{const t=new Chess(f);return t.turn()===c&&t.in_check()}),`${colorName(c)} steht nicht im Schach`)}
+  if(/\brochiert\b/.test(w)&&/\b(?:hat|hast)\b/.test(w)&&nodes.some(n=>n.hist)&&!(C.whole&&neg)){const g=bare.find(g=>g.L.length===1&&(g.L[0].side||g.L[0].t==='k')),c=g&&g.L[0].c;if(c)must(nodes.some(n=>n.hist&&n.c===c&&/^0-0/.test(n.san)&&(C.ply==null||n.j<C.ply))!==neg,`${colorName(c)} hat ${neg?'schon':'noch nicht'} rochiert`)}
+  const main=bare.find(fig);if(main)prev=main.L;const l=gs.filter(fig).at(-1);ante=l&&(/⟩\s*$/.test(t)||gs.filter(fig).length===1&&/⟩(?:\s+(?:mal|dir|genau|gut|jetzt|nun|besonders|noch|einmal|ganz|an|auf|im Auge|im Blick))+\s*$/.test(t))?l.L:null;if(l)ihn=(pro?wer.flat():[]).concat(gs.filter(fig).flatMap(g=>g.L).filter(r=>!r.san));hatte=aux.test(w)||hatte&&sep==='und'}
+ K.last=refs.filter(r=>!r.side&&!r.sq&&!r.neg&&!r.san);K.geg=refs.find(r=>r.side&&r.c===opp)
+ // Einzelne Fachwörter
+ const facts=C.facts||'',mv=refs.filter(r=>r.move&&r.move.length),sure=!/\b(?:kein\w*|nicht|ohne|falls|achte|immer|jede\w*)\b/i.test(s);
+ const mated=nodes.some(n=>!n.hist&&/#/.test(n.san))||Math.abs(C.v||0)>9e4||/Matt in \d|setzt matt|droht Matt|Matt in der Hand|mattgesetzt|Schachmatt|Mattbild/.test(facts);if(/\b(?:Matt|matt|Schachmatt|schachmatt|mattsetz\w*|mattgesetzt)\b/.test(s)&&sure)must(mated,'Von Matt steht nichts in den Angaben');
+ if(/\bSchach\b(?! ?(?:spiel|brett))/.test(s)&&sure){const chk=n=>/[+#]/.test(n.san),L=mv.filter(r=>new RegExp(`\\bmit\\b[^,;]*${r.san.replace(/[+#]/g,'')}[^,;]*\\bSchach\\b`).test(s));
+  if(L.length)must(L.every(r=>r.move.some(chk)),`${L.map(r=>r.san).join(', ')} gibt kein Schach`);else must(nodes.some(n=>!n.hist&&chk(n))||C.base.some(f=>new Chess(f).in_check())||mated,'Niemand steht im Schach oder kann es laut Angaben geben')}
+ if(/\bFesselung/.test(s)&&sure)must(any(f=>pins(f).length)||nodes.some(n=>!n.hist&&pins(n.f1).length),'Eine Fesselung gibt es hier nicht');
+ if(/\bGabel\b|\bgabelt\b|Doppelangriff/.test(s)&&sure&&!/\bwie\b|\boder\b/.test(s)){const fork=f=>grid(f).some((row,y)=>row.some((p,x)=>p&&grid(f).flatMap((r2,b)=>r2.map((o,a)=>[o,a,b])).filter(([o,a,b])=>o&&hue(o)!==hue(p)&&o.toLowerCase()!=='p'&&hit(f,sqn(a,b),hue(p))[0].includes(sqn(x,y))).length>1));must(any(fork)||nodes.some(n=>!n.hist&&fork(n.f1)),'Eine Gabel gibt es hier nicht')}
+ if(C.v!=null&&C.v<-9e4&&/\b[Dd]ein König\b[^.,;]*\b(?:steht|ist)\b[^.,;]*\bsicher(?:er)?\b/.test(s)&&!/\b(?:nicht|kaum|wenig|nie)\b/.test(s))must(false,'Dem Schüler droht Matt, sein König steht nicht sicher');
+ const fl=/(weiß|schwarz|hell|dunkel)feldrig/.exec(s);if(fl){const light=/weiß|hell/.test(fl[1]),q=refs.filter(r=>r.t==='b').flatMap(r=>r.q.concat(r.to,(r.move||[]).map(n=>n.to)));if(q.length)must(q.some(x=>{const[a,b]=xy(x);return((a+b)%2===0)===light}),`Der Läufer ist nicht ${fl[0]}`)}
+ for(const m of s.matchAll(/(?:(dein|sein)\w*\s+)?(?:\S+\s+)?Freibauern?(?:\s+(?:auf\s+)?([a-h][1-8]))?/gi)){if(!sure||/\b(?:entsteh|wird zum|werden zu|bekomm|schaff|bild)/.test(s))continue;const c=m[1]?(/^d/i.test(m[1])?me:opp):null;
+  if(m[1]||m[2])must(any(f=>grid(f).some((R,y)=>R.some((p,x)=>p&&p.toLowerCase()==='p'&&(!c||hue(p)===c)&&(!m[2]||m[2]===sqn(x,y))&&!grid(f).some((r2,b)=>(hue(p)==='w'?b<y:b>y)&&[x-1,x,x+1].some(a=>r2[a]&&r2[a].toLowerCase()==='p'&&hue(r2[a])!==hue(p)))))),`„${m[0].trim()}“: Das ist kein Freibauer`)}
+ for(const m of s.matchAll(/(halb)?offene[nr]?\s+(?:([a-h])-)?Linie/gi)){if(!sure)continue;const L=m[2]?[m[2]]:refs.filter(r=>'rq'.includes(r.t)).flatMap(r=>r.q.concat((r.move||[]).map(n=>n.to))).map(q=>q[0]);
+  if(L.length)must(any(f=>L.some(x=>{const c='abcdefgh'.indexOf(x),P=grid(f).map(r=>r[c]).filter(p=>p&&p.toLowerCase()==='p');return m[1]?P.length===0||new Set(P.map(hue)).size===1:!P.length})),`Die ${L[0]}-Linie ist nicht ${m[1]?'halb':''}offen`)}
+ const base=!mv.length&&!/\b(?:danach|dann|würde\w*|wäre\w*|wenn|nach|sonst|könnte\w*|hätte\w*)\b/.test(s),dm=(({w,b})=>me==='w'?w-b:b-w)(material(cur));
+ if(base&&sure&&!C.whole&&!/\bverl(?:ier|or)|\b(?:kann\w*|könn\w*|sicher[nst]+|verschaff\w*|hol\w*|gewinn\w*|bekomm\w*|erhält\w*|nächste\w*|bring\w*|führ[et]\w*)\b/.test(s)){const sd=/(?:^|[^\wäöü])(?:([Dd]u)|(?:[Dd]ein|[Dd]er) (Gegner)|(Schwarz)|(Weiß))(?![\wäöüß])/.exec(s),sc=sd&&(sd[1]?me:sd[2]?opp:sd[3]?'b':'w'),D=sc===me?dm:-dm,v=C.v==null?0:sc===me?C.v:-C.v;
+  if(sc){if(/\b(?:mehr Material|Materialvorteil|Material vorne)\b/.test(s))must(D>0,`${colorName(sc)} hat nicht mehr Material`);else if(/\b(?:weniger Material|Materialnachteil|Material zurück)\b/.test(s))must(D<0,`${colorName(sc)} hat nicht weniger Material`);
+   else if(/\b(?:liegst|liegt|bist|führst)\b[^,;.]*\bvorne\b/.test(s))must(D>0||v>40&&!/materiell/.test(s),`${colorName(sc)} liegt nicht vorne`);else if(/\b(?:liegst|liegt|bist)\b[^,;.]*\b(?:hinten|zurück)\b/.test(s))must(D<0||v<-40&&!/materiell/.test(s),`${colorName(sc)} liegt nicht zurück`)}
+  const mz=sc&&/\b(?:ein(?:en|e)?|zwei|drei)\s+(?:ganze[nr]?\s+)?(Bauern?|Springer|Läufer|Turm|Türme|Dame|Figur|Figuren)\s+(mehr|weniger|im Vorteil|im Rückstand|vorne|zurück|hinten)(?![\wäöü])/.exec(s);
+  if(mz){const y=TYP[mz[1][0].toLowerCase()],d=grid(cur).flat().filter(p=>p&&(y==='*'?!/[kp]/i.test(p):p.toLowerCase()===y)).reduce((a,p)=>a+(hue(p)===sc?1:-1),0),up=/mehr|Vorteil|vorne/.test(mz[2]);must(up?d>0||y==='p'&&D>0:d<0||y==='p'&&D<0,`${colorName(sc)} hat nicht ${mz[0]}`)}
+  if(C.v!=null){const m=/\b(?:du stehst|stehst du)\b([^,;.:]*)/i.exec(s),o=/\b(?:[Dd]ein|[Dd]er) Gegner steht\b([^,;.:]*)/.exec(s),gut=/\b(?:besser|gut|prima|stark|super|Gewinn|hervorragend|toll)\b/,schl=/\b(?:schlecht|schlechter|Verlust|verloren|schwierig|schwächer)\b/;
+   for(const[x,sg]of[[m,1],[o,-1]])if(x&&!/\bda\b.*Feld/.test(x[1])){if(schl.test(x[1]))must(sg*C.v<40,'Der Stand ist nicht schlechter für diese Seite');else if(gut.test(x[1]))must(sg*C.v>-40,'Der Stand ist nicht besser für diese Seite')}}}
+}
+/* Falsche Sätze streichen. Ein Folgesatz, der daran anknüpft („Damit …“, „Er …“), fällt mit weg, eine fette Überschrift am Satzanfang bleibt.
+   Leer, wenn danach nur Überschriften und allgemeine Merksätze („Frag dich …“) übrig sind. */
+function cutText(text,bad){const X=new Set(bad.map(b=>b.i));let out='',drop=false,use=false;
+ for(const[i,[a,b]]of sentences(text).entries()){const s=text.slice(a,b),h=/^\s*\*\*[^*]+:\*\*\s*/.exec(s),x=(h?s.slice(h[0].length):s).trim();
+  drop=X.has(i)||drop&&/^\W*(?:Damit|Dadurch|Das|Dies\w*|Er|Sie|Es|Ihn|Ihm|So|Dort|Dann|Danach|Deshalb|Daher|Deswegen|Also|Und)\b/.test(x);
+  if(drop)out+=(h?h[0]:'')+(/\n\s*$/.test(s)?'\n':'');else{out+=s;if(x&&!/^\W*(?:Frag|Überleg|Achte|Denk|Schau|Prüf)/.test(x))use=true}}
+ return use?out.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim():''}
+/* Abgebrochene Antwort: nur vollständige und geprüfte Sätze */
+function doneText(t,C){const l=sentences(t).at(-1);if(l&&!/[.!?:][“”"»)*]*\s*$/.test(t.slice(...l)))t=t.slice(0,l[0]);const b=checkText(t,C);return b.length?cutText(t,b):t.trim()}
+const fixPrompt=(t,bad)=>`\n\n=== Korrektur ===\nDeine Antwort eben war:\n„${t}“\nDie Prüfung am Brett hat darin Fehler gefunden:\n${bad.map(b=>'- '+b.m).join('\n')}\nSchreib die Antwort neu, ohne diese Fehler. Nimm nur, was oben in den Angaben steht, und lass im Zweifel etwas weg. Alle Regeln gelten weiter. Gib nur die neue Antwort aus und erwähne die Korrektur nicht.`;
+/* Wogegen geprüft wird: dieselben Stellungen und Folgen, die auch in den Angaben an die KI stehen. lines sind die Folgen zu dieser Frage. */
+function checkCtx(kind,at,q,eng,lines,facts){const me=myColor(),s=me==='w'?1:-1,sp=x=>String(x||'').split(' ').filter(Boolean),san=a=>a.map(m=>de(m.san)),C={me,seed:(eng||'')+' '+q,facts,lines:lines.filter(x=>x[3]!==2).map(([f,x])=>[f,x]),v:null};
+ const rec=r=>r&&C.lines.push([r.fenB,[r.san,...sp(r.replyLine)]],[r.fenB,sp(r.bestLine)]);
+ if(mode==='train'){const p=T.list[T.i];C.base=[p.fen];C.seed+=' '+p.played;C.lines.push([p.fen,pzBad(p),0,1],[p.fen,pzBest(p)],...(T.tried[T.i]||[]).map(x=>[p.fen,x.san]));return C}
+ if(mode==='review'){const i=at??R.cur,j=Math.max(0,i-2),a=evAt(i);C.whole=kind==='whole';C.base=C.whole?R.fens:[R.fens[i]];C.ply=C.whole?null:i;
+  if(!C.whole){if(a){C.v=s*a.value;for(const c of a.cands)C.lines.push([R.fens[i],c.line])}rec(i>0?recR(i-1):null);C.lines.push([R.fens[i],san(R.mv.slice(i,i+6))],[R.fens[j],san(R.mv.slice(j,i))])}
+  if(R.fin&&(C.whole||kind==='free')){const w=wholeR(),ad=adviceR();[...w.mine.slice(0,4),...w.opp.slice(0,2),w.turn,ad&&ad.r].forEach(rec)}
+  C.lines.push([R.fens[0],san(R.mv),1]);return C}
+ const a=anaNow(g.fen());C.base=[g.fen()];C.v=a?s*a.value:null;C.lines.push([new Chess().fen(),g.history().map(de),1]);return C}
+/* Folgen einer Übungsaufgabe in Kurznotation: Partiezug samt Strafe und Lösung. Ältere Aufgaben haben sie nur als „Sg1-f3 …“. */
+function sansOf(fen,sans,narr,first){const pre=first?[first]:[];if(sans)return pre.concat(sans.split(' ').filter(Boolean));const t=new Chess(fen);if(first&&!t.move(en(first)))return pre;
+ for(const x of String(narr||'').matchAll(/([a-h][1-8])[-x]([a-h][1-8])(?:\[\w\])?(?:=([DTLS]))?/g)){const m=t.move({from:x[1],to:x[2],promotion:x[3]?en(x[3]).toLowerCase():undefined});if(!m)break;pre.push(de(m.san))}return pre}
+const pzBad=p=>sansOf(p.fen,p.replySan,p.reply,p.played),pzBest=p=>{const L=sansOf(p.fen,p.lineSan,p.line);return L.length?L:[p.bestSan]};
 
 /* ---------- Partie-Ablauf ---------- */
 function overText(){if(g.in_checkmate())return(g.turn()==='w'?'Schwarz':'Weiß')+' setzt matt';if(g.in_stalemate())return'Patt – Remis';if(g.insufficient_material())return'Remis – zu wenig Material';if(g.in_threefold_repetition())return'Remis durch dreifache Wiederholung';if(g.in_draw())return'Remis (50-Züge-Regel)';return null}
@@ -500,8 +741,8 @@ function resume(){if(S.over||S.paused!=null)return;if(g.turn()!==S.color)engineM
 function render(){const app=document.querySelector('.app');app.classList.toggle('paused',mode==='game'&&S.paused!=null);app.classList.toggle('train',mode==='train');app.classList.toggle('review',mode==='review');$('bImp').classList.toggle('on',mode==='review');const bu=$('bUndo');bu.textContent=mode==='review'?'◀':'↶';bu.setAttribute('aria-label',mode==='review'?'Vorheriger Zug':'Zug zurücknehmen');renderBoard();renderInfo();renderChips();syncAsk();syncSize();renderTrainBtn()}
 function renderTrainBtn(){const n=due().length;const c=$('trainCnt');c.hidden=!n;c.textContent=n>9?'9+':n;$('bTrain').classList.toggle('on',mode==='train')}
 const mover=()=>mode==='train'?trainMove:playerMove;
-function renderBoard(){const el=$('board');el.textContent='';const B=grid(g.fen());const lm=new Set(lastMv?[lastMv.from,lastMv.to]:[]);const lg=new Map(legal.map(m=>[m.to,m]));
- const chk=g.in_check()?(()=>{let s='';B.forEach((r,y)=>r.forEach((p,x)=>{if(p===(g.turn()==='w'?'K':'k'))s=sqn(x,y)}));return s})():'';
+function renderBoard(){const v=peeking(),G=v?v.g:g,LM=v?v.last:lastMv,AR=v?v.arrows:arrows;const el=$('board');el.textContent='';const B=grid(G.fen());const lm=new Set(LM?[LM.from,LM.to]:[]);const lg=new Map(legal.map(m=>[m.to,m]));
+ const chk=G.in_check()?(()=>{let s='';B.forEach((r,y)=>r.forEach((p,x)=>{if(p===(G.turn()==='w'?'K':'k'))s=sqn(x,y)}));return s})():'';
  for(let i=0;i<64;i++){const y=flipped?7-(i>>3):i>>3,x=flipped?7-(i&7):i&7;const name=sqn(x,y);const d=document.createElement('div');d.className='sq '+((x+y)%2?'d':'l');d.dataset.sq=name;
   if(sel===name)d.classList.add('sel');if(lm.has(name))d.classList.add('last');if(chk===name)d.classList.add('chk');
   if(lg.has(name))d.classList.add(B[y][x]||lg.get(name).flags.includes('e')?'cap':'dot');
@@ -509,9 +750,9 @@ function renderBoard(){const el=$('board');el.textContent='';const B=grid(g.fen(
   if((i&7)===0){const r=document.createElement('span');r.className='co r';r.textContent=8-y;d.appendChild(r)}
   if(i>>3===7){const r=document.createElement('span');r.className='co f';r.textContent='abcdefgh'[x];d.appendChild(r)}
   el.appendChild(d)}
- if(arrows.length){const ns='http://www.w3.org/2000/svg';const svg=document.createElementNS(ns,'svg');svg.setAttribute('class','arrows');svg.setAttribute('viewBox','0 0 8 8');
+ if(AR.length){const ns='http://www.w3.org/2000/svg';const svg=document.createElementNS(ns,'svg');svg.setAttribute('class','arrows');svg.setAttribute('viewBox','0 0 8 8');
   const pt=s=>{const x='abcdefgh'.indexOf(s[0]),y=8-+s[1];return[(flipped?7-x:x)+.5,(flipped?7-y:y)+.5]};
-  for(const ar of arrows){const a=pt(ar.uci.slice(0,2)),b=pt(ar.uci.slice(2,4));const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;const ex=b[0]-ux*.27,ey=b[1]-uy*.27;
+  for(const ar of AR){const a=pt(ar.uci.slice(0,2)),b=pt(ar.uci.slice(2,4));const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L;const ex=b[0]-ux*.27,ey=b[1]-uy*.27;
    const gq=document.createElementNS(ns,'g');gq.setAttribute('opacity','.85');gq.setAttribute('fill',ar.color);gq.setAttribute('stroke',ar.color);
    gq.innerHTML=`<line x1="${a[0]}" y1="${a[1]}" x2="${ex}" y2="${ey}" stroke-width=".18" stroke-linecap="round"/><polygon stroke="none" points="${b[0]-ux*.05},${b[1]-uy*.05} ${ex-uy*.25},${ey+ux*.25} ${ex+uy*.25},${ey-ux*.25}"/>`;svg.appendChild(gq)}
   el.appendChild(svg)}
@@ -523,11 +764,12 @@ function renderInfo(){if(mode==='review')return renderReviewInfo();if(mode==='tr
  fill.style.width=(share*100)+'%';fill.style.background=S.color==='w'?'var(--wp)':'var(--bp)';$('evalbar').style.background=S.color==='w'?'var(--bp)':'var(--wp)';
  let st;if(S.over)st=`<b>${esc(S.over)}</b>`;else if(S.paused!=null)st='<b>Pause</b> – Coach meldet sich';else if(g.turn()===S.color)st=thinking?'Ich prüfe deinen Zug …':'<b>Du bist am Zug</b>'+(g.in_check()?' – Schach!':'');else st='Gegner denkt nach …';
  if(set.showEval&&a&&!S.over)st+=' · '+esc(words(a.value,S.color));$('state').innerHTML=st;
- $('bUndo').disabled=!S.moves.some((_,i)=>playerPly(i));
+ const v=peeking(),bu=$('bUndo');bu.disabled=!v&&!S.moves.some((_,i)=>playerPly(i));bu.setAttribute('aria-label',v?'Zurück zur Partie':'Zug zurücknehmen');
+ if(v){$('state').innerHTML=v.label;const s=$('strip');s.textContent='';const e=document.createElement('span');e.className='empty';e.textContent='Zur Partie: ↶ oder Brett antippen';s.appendChild(e);return}
  const h=g.history();const st2=$('strip');st2.textContent='';if(!h.length){const e=document.createElement('span');e.className='empty';e.textContent=S.color==='w'?'Du beginnst – tippe eine Figur an.':'Der Gegner beginnt.';st2.appendChild(e)}
  h.forEach((s,i)=>{if(i%2===0){const n=document.createElement('span');n.className='n';n.textContent=(i/2+1)+'.';st2.appendChild(n)}const m=document.createElement('span');const r=S.recs[i];m.className='m'+(r?' '+r.cls:'');m.textContent=de(s)+(r?MARK[r.cls]:'');if(r)m.title=CN[r.cls];st2.appendChild(m)});
  st2.scrollLeft=st2.scrollWidth}
-$('board').addEventListener('click',e=>{if(mode==='review')return;const d=e.target.closest('.sq');if(!d||promo)return;const sq=d.dataset.sq;
+$('board').addEventListener('click',e=>{if(mode==='review'||mode==='game'&&peeking()&&peekOff())return;const d=e.target.closest('.sq');if(!d||promo)return;const sq=d.dataset.sq;
  if(mode==='train'){if(T.home){trainBack();return}if(thinking||T.solved||g.turn()!==T.list[T.i].color)return}
  else if(S.over||S.paused!=null||thinking||g.turn()!==S.color){if(S.paused!=null)flash('Erst entscheiden: zurücknehmen oder weiterspielen.');return}
  if(sel&&legal.some(m=>m.to===sq)){const mv=legal.find(m=>m.to===sq);if(mv.flags.includes('p')){promo={from:sel,to:sq};renderBoard()}else mover()(sel,sq);return}
@@ -539,6 +781,7 @@ let sample=null,coachUp='wait';
 const INSTR=`Du bist „Zuglotse", ein geduldiger Schachtrainer für einen Anfänger (Elo etwa 400–800). Die Schachfakten unten hat die Engine geprüft. Deine einzige Aufgabe: sie für den Schüler verständlich formulieren.
 Regeln:
 - Nutze nur Züge, Figuren, Felder und Folgen, die unten stehen. Erfinde keine eigenen Züge, Angriffe oder Varianten. Ein Zug, der nur in einer Folge oder Drohung steht, ist noch nicht gespielt.
+- Nenne Figur, Feld und Besitzer genau so, wie sie unten stehen: „dein“ nur für Figuren des Schülers, „sein“ nur für Figuren des Gegners. Unsicher? Dann lass die Figur weg.
 - „Schach" oder „Matt" nur dort, wo es unten ausdrücklich steht.
 - Ob eine Figur gedeckt oder gefährdet ist, steht unter „Angriffe und Deckung". Rate nicht.
 - Ein Matt erklärst du nur mit dem angegebenen Mattbild.
@@ -553,16 +796,16 @@ Stil:
 - Steht unten ein Lernfokus und passt er, verknüpfe einen Hinweis damit (höchstens ein Satz). Sonst erwähne keinen Lernfokus.
 - Die App hat eigene Knöpfe (Zurücknehmen, Besseren Zug zeigen, Weiterspielen). Erwähne sie nicht.`;
 function context(kind,at){if(mode==='review')return kind==='whole'?wholeContext():reviewContext(at??R.cur)+(kind==='free'&&R.fin?'\n\nÜBERBLICK ÜBER DIE GANZE PARTIE (nutze ihn, wenn die Frage die Partie insgesamt oder eine andere Stelle betrifft):\n'+wholeFacts():'');const fen=mode==='train'?T.list[T.i].fen:g.fen();const L=[];const a=anaNow(fen);
- if(mode==='train'){const p=T.list[T.i];L.push('Folgen-Schreibweise: Figur Startfeld-Zielfeld, x schlägt, [S] geschlagene Figur (B = Bauer), + Schach, # Matt.');
-  L.push(`TRAININGSAUFGABE aus einer früheren Partie. Der Schüler spielt ${colorName(p.color)} und sucht den stärksten Zug. In der Partie spielte er hier ${p.played} (${THEMES[p.theme]?THEMES[p.theme][0]:'Fehler'}).`);
-  L.push('Figuren: '+pieceList(fen),...facts(fen));
-  L.push(`Stärkste Antwort des Gegners auf ${p.played}: ${p.reply||'unbekannt'}`);
-  L.push(`LÖSUNG (nur verraten, wenn der Schüler ausdrücklich danach fragt): ${p.bestSan}, Folge: ${p.line||p.lineSan}`);return L.join('\n')}
+ if(mode==='train'){const p=T.list[T.i];L.push(`TRAININGSAUFGABE aus einer früheren Partie. Der Schüler spielt ${colorName(p.color)} und sucht den stärksten Zug. In der Partie spielte er hier ${p.played} (${THEMES[p.theme]?THEMES[p.theme][0]:'Fehler'}).`);
+  L.push(pieceList(fen),...facts(fen));
+  L.push(`So hätte der Gegner ${p.played} bestraft: ${say(p.fen,lineOf(p.fen,pzBad(p)).uci,6)}`);
+  L.push(`LÖSUNG (nur verraten, wenn der Schüler ausdrücklich danach fragt): ${p.bestSan}. Folge: ${say(p.fen,lineOf(p.fen,pzBest(p)).uci,5)}`);return L.join('\n')}
  L.push(`Schüler spielt: ${colorName(S.color)}.`,`Partie: ${pgnDE(24)||'(noch keine Züge)'}`);
  L.push(`Am Zug: ${colorName(g.turn())}${g.turn()===S.color?' (der Schüler)':' (der Gegner)'}${g.in_check()?', steht im Schach':''}${S.over?'. Partie beendet: '+S.over:''}`);
- const m=material(fen),dm=m.w-m.b;L.push('Figuren: '+pieceList(fen),`Materialbilanz: ${dm?(dm>0?'Weiß':'Schwarz')+' +'+Math.abs(dm):'ausgeglichen'}`,...facts(fen));
+ if(lastMv&&lastMv.color!==S.color)L.push(moveFacts(lastMv,noAt(S.moves.length-1),fen));
+ const m=material(fen),dm=m.w-m.b;L.push(pieceList(fen),`Materialbilanz: ${dm?(dm>0?'Weiß':'Schwarz')+' +'+Math.abs(dm):'ausgeglichen'}`,...facts(fen));
  if(a){L.push(`Stand für den Schüler: ${words(a.value,S.color)}`);
-  if(a.cands.length)L.push(`Beste Züge für ${colorName(g.turn())}, bester zuerst (jeweils mit der erwarteten Folge, noch nicht gespielt):\n`+a.cands.slice(0,3).map((c,i)=>`${i+1}) ${c.san} (danach: ${words(c.v,S.color)}): ${say(fen,c.pv,i?3:5)}`).join('\n'))}
+  if(a.cands.length)L.push(`Beste Züge für den ${g.turn()===S.color?'Schüler':'Gegner'}, bester zuerst (jeweils mit der erwarteten Folge, noch nicht gespielt):\n`+a.cands.slice(0,3).map((c,i)=>`${i+1}) ${c.san} (danach: ${words(c.v,S.color)}): ${say(fen,c.pv,i?3:5)}`).join('\n'))}
  const r=lastRec();
  if(r&&kind!=='mistake'&&kind!=='review')L.push(`Letzter Zug des Schülers: ${r.no} ${r.san}, Urteil: ${CN[r.cls]}${r.cls==='chance'?` (Matt in ${r.mate} verpasst)`:''}${r.theme?', Fehlerart: '+THEMES[r.theme][0]:''}.${r.cls==='best'?'':`\n  Besser war ${r.best}: ${r.bestSay||r.bestNarr||r.bestLine}\n  Stärkste Antwort des Gegners auf ${r.san}: ${r.replySay||r.replyNarr||r.replyLine}`}`);
  const f=focus();if(f)L.push(`Lernfokus des Schülers (häufigster Fehler zuletzt): ${f.label}. ${f.tip}`);
@@ -570,22 +813,31 @@ function context(kind,at){if(mode==='review')return kind==='whole'?wholeContext(
  return L.join('\n')}
 const chatList=()=>mode==='review'?R.chat:S.chat;
 function transcript(){const tm=mode==='train';return chatList().filter(m=>(m.text||m.eng)&&!m.pending&&!m.local&&(mode==='review'||!!m.train===tm)&&!String(m.text).startsWith('Hinweis: Der Coach')).slice(-6).map(m=>{let t=[m.eng,m.text].filter(Boolean).join(' ');if(t.length>350)t=t.slice(0,350)+' …';return(m.who==='me'?'Schüler: ':m.who==='coach'?(m.kind==='mistake'?`Coach (Meldung zu ${m.label}): `:'Coach: '):'[App] ')+t}).join('\n')}
-async function moveChecks(q){const G=mode==='train'&&T.home?T.home.g:g;if(mode!=='game'?G.turn()!==myColor():(S.over||S.paused!=null||G.turn()!==S.color))return'';const sqs=[...new Set(q.toLowerCase().match(/[a-h][1-8]/g)||[])];if(!sqs.length)return'';
+async function moveChecks(q,lines=[]){const G=mode==='train'&&T.home?T.home.g:g;if(mode!=='game'?G.turn()!==myColor():(S.over||S.paused!=null||G.turn()!==S.color))return'';const sqs=[...new Set(q.toLowerCase().match(/[a-h][1-8]/g)||[])];if(!sqs.length)return'';
  const fen=G.fen();const ms=G.moves({verbose:true}).filter(m=>sqs.includes(m.to)).slice(0,5);const out=[];
- for(const m of ms){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});let a;try{a=await ana(t.fen(),{depth:11,time:900,mpv:1})}catch{continue}const r0=a.cands[0];
+ for(const m of ms){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});let a;try{a=await ana(t.fen(),{depth:11,time:900,mpv:1})}catch{continue}const r0=a.cands[0],b=anaNow(fen);
+  lines.push([fen,[de(m.san),...(r0?r0.line:[])],!b||!b.cands[0]||(myColor()==='w'?1:-1)*(b.cands[0].v-a.value)<=100]);
   out.push(`${de(m.san)} (danach: ${words(a.value,myColor())}): ${say(fen,[m.from+m.to+(m.promotion||''),...(r0?r0.pv:[])],4)}`)}
  return out.length?`Geprüfte Züge des Schülers auf die im Anliegen genannten Felder (${sqs.join(', ')}), jeweils mit der erwarteten Folge:\n`+out.join('\n'):''}
-async function threats(){if(g.in_check())return{hinweis:'Die Seite am Zug steht im Schach – die Drohung ist das Schach selbst.'};const p=g.fen().split(' ');const opp=p[1]==='w'?'b':'w';p[1]=opp;p[3]='-';const f=p.join(' ');const t=new Chess();if(!t.load(f))return{hinweis:'Nicht bestimmbar.'};
+/* Folgen zur laufenden Partie: [Stellung, deutsche Züge, gut für den Schüler?, gespielt?]. gespielt: 1 = der erste Zug ist gespielt, 2 = Zug weiter hinten in der Partie.
+   first: Folgen, die eigens zu dieser Frage gerechnet wurden. */
+function gameLines(kind,first=[]){const fen=g.fen(),a=anaNow(fen),s=S.color==='w'?1:-1,mine=g.turn()===S.color,sp=x=>String(x||'').split(' ').filter(Boolean),r=lastRec(),t=new Chess(),H=[];
+ S.moves.forEach((u,i)=>{const f=t.fen(),m=t.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]}),r=S.recs[i];if(m)H.unshift([f,[de(m.san)],playerPly(i)&&!(r&&FIX.has(r.cls)),i<S.moves.length-2?2:1])});
+ const cand=a?a.cands.map(c=>[fen,c.line,mine&&s*(a.cands[0].v-c.v)<=100]):[];
+ const recs=(kind==='review'?Object.values(S.recs).filter(x=>FLAG.has(x.cls)).sort((x,y)=>y.drop-x.drop).slice(0,3):r?[r]:[]).flatMap(r=>[[r.fenB,[r.san,...sp(r.replyLine)],r.cls==='best'||r.cls==='gut',1],[r.fenB,sp(r.bestLine),true]]);
+ return[...first,...(['last','mistake','review'].includes(kind)?[...recs,...cand]:[...cand,...recs]),...H.slice(0,24)].filter((x,i,L)=>x[1].length&&L.findIndex(y=>y[0]===x[0]&&y[1].join()===x[1].join())===i)}
+const threatLines=t=>(t.drohungen||[]).map(d=>[t.fen,d.folge,t.mein]);
+async function threats(){if(g.in_check())return{hinweis:'Die Seite am Zug steht im Schach – die Drohung ist das Schach selbst.'};const p=g.fen().split(' ');const opp=p[1]==='w'?'b':'w';p[1]=opp;p[3]='-';if(opp==='w')p[5]=+p[5]+1;const f=p.join(' ');const t=new Chess();if(!t.load(f))return{hinweis:'Nicht bestimmbar.'};
  const base=anaNow(g.fen());const a=await ana(f,{depth:12});const s=opp==='w'?1:-1;
  const gw=v=>{if(isMate(v)&&s*v>0)return'setzt matt';if(!base)return'';const x=s*(v-base.value)/100;return x<.7?'bringt wenig':x<1.8?'gewinnt etwa einen Bauern':x<4.5?'gewinnt etwa eine Figur':'gewinnt viel Material'};
  const hang=hanging(g.fen());const of=c=>hang.filter(h=>h.startsWith(colorName(c)+':')).map(h=>h.slice(h.indexOf(':')+2));
  // bei fast gleicher Bewertung zuerst den Schlagzug nennen: für Anfänger die greifbarere Drohung
  const top=a.cands.slice(0,3),bv=top.length?s*top[0].v:0,cap=c=>/x/.test(c.san)&&bv-s*c.v<=50;top.sort((x,y)=>cap(y)-cap(x));
- return{drohende_seite:colorName(opp),drohungen:top.map(c=>({zug:c.san,satz:say(f,c.pv,1),gw:gw(c.v)})),bedroht:of(g.turn()),drohend:of(opp)}}
+ return{fen:f,mein:opp===S.color,drohende_seite:colorName(opp),drohungen:top.map(c=>({zug:c.san,folge:c.line,satz:say(f,c.pv,1),gw:gw(c.v)})),bedroht:of(g.turn()),drohend:of(opp)}}
 /* Drohungen als Fakten für die KI: nur der erste Zug jeder Drohung (lange Folgen verleiten zu falschen Schlüssen). */
-function threatFacts(t){if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,am=colorName(g.turn());
- return[`Drohungen von ${t.drohende_seite} (das würde ${t.drohende_seite} spielen, wenn ${am} jetzt nichts dagegen tut; noch nicht gespielt):`,...t.drohungen.map((d,i)=>`- ${d.satz}${d.gw&&!i?' – '+d.gw:''}`),
-  `Gefährdete Figuren von ${am}${me?' (des Schülers)':''}: ${t.bedroht.join('; ')||'keine'}`,`Gefährdete Figuren von ${t.drohende_seite}${me?' (Chance für den Schüler)':''}: ${t.drohend.join('; ')||'keine'}`].join('\n')}
+function threatFacts(t){if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,[wer,am]=me?['Gegner','Schüler']:['Schüler','Gegner'];
+ return[`Drohungen des ${wer}s (das würde er spielen, wenn der ${am} jetzt nichts dagegen tut; noch nicht gespielt):`,...t.drohungen.map((d,i)=>`- ${d.satz}${d.gw&&!i?' – '+d.gw:''}`),
+  `Gefährdete Figuren des ${am}s: ${t.bedroht.join('; ')||'keine'}`,`Gefährdete Figuren des ${wer}s${me?' (Chance für den Schüler)':''}: ${t.drohend.join('; ')||'keine'}`].join('\n')}
 function md(t){return esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>')}
 let mid=Date.now();
 function push(m){m.id=++mid;if(mode==='train'){m.train=true;m.pz=T.i}if(mode==='review'&&m.who==='me'&&m.at==null&&!m.whole)m.at=R.cur;chatList().push(m);renderChat();return m}
@@ -596,9 +848,9 @@ function renderChat(){const box=$('msgs');box.textContent='';for(const m of chat
 function msgEl(m){const d=document.createElement('div');d.className='msg '+m.who;d.dataset.id=m.id;
  if(mode==='review'&&m.who==='me'&&m.at!=null){const b=document.createElement('button');b.className='at';b.textContent='bei '+posLabel(m.at);b.onclick=()=>goTo(m.at);d.appendChild(b)}
  if(m.who==='coach'&&m.kind==='mistake'){const b=document.createElement('span');b.className='badge '+m.cls;b.textContent=`${CN[m.cls]}: ${m.label}`;d.appendChild(b)}
- const tr=mode==='train'&&m.pz!=null,mv=(mode==='review'||tr)&&m.who==='coach',st=()=>tr?{lines:tLines(m.pz),last:null}:({ctx:m.k==='whole'?null:m.ref??null,why:m.k==='why',last:null});
+ const tr=mode==='train'&&m.pz!=null,ga=mode==='game'&&!!m.ln,mv=(mode==='review'||tr||ga)&&m.who==='coach',st=()=>tr?{lines:tLines(m.pz),last:null}:ga?{lines:msgLines(m),last:null}:({ctx:m.k==='whole'?null:m.ref??null,why:m.k==='why',last:null});
  const t=document.createElement('div');t.className='txt';if(m.eng){const e=document.createElement('div');e.className='eng';e.innerHTML=mv?mdMv(m.eng,st(),true):md(m.eng);d.appendChild(e)}
- if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=mv?mdMv(m.text,st(),tr&&!m.k):md(m.text);if(m.text||m.pending)d.appendChild(t);
+ if(m.pending&&!m.text)t.innerHTML='<span class="typing"><i></i><i></i><i></i></span>'+(m.status?`<span class="st">${esc(m.status)}</span>`:'');else t.innerHTML=mv?mdMv(m.text,st(),ga?plainText(m):tr&&!m.k):md(m.text);if(m.text||m.pending)d.appendChild(t);
  if(set.times&&m.timing&&!m.pending){const s=document.createElement('span');s.className='tm';s.textContent=m.timing;d.appendChild(s)}
  if(m.acts&&!m.used){const a=document.createElement('div');a.className='acts';for(const[k,l,c]of m.acts){const b=document.createElement('button');b.textContent=l;if(c)b.className=c;b.onclick=()=>{if(!m.keep)m.used=true;tact(k)};a.appendChild(b)}d.appendChild(a)}
  if(mode==='game'&&m.kind==='mistake'&&S.paused===m.ply&&S.chat.filter(x=>x.kind==='mistake'&&x.ply===m.ply).at(-1)===m){const a=document.createElement('div');a.className='acts';
@@ -618,45 +870,54 @@ function fallback(kind){if(mode==='review')return'Für Erklärungen in Worten br
 let queue=[];
 function syncSend(){$('bSend').textContent=asking&&!$('q').value.trim()?'Stopp':'Senden'}
 /* Standard-Knöpfe: Die Engine antwortet sofort (wartet nicht hinter einer laufenden KI-Antwort), der KI-Coach erklärt danach. */
-const ENG_KINDS=new Set(['last','best','threat','hint','trade']),REV_KINDS=new Set(['why','best','whole']);
+const ENG_KINDS=new Set(['last','best','threat','hint','trade']),REV_KINDS=new Set(['why','best','whole']),THREAT_KINDS=new Set(['threat','free','plan','hint']);
 async function ask(q,o={}){if(mode==='review'&&o.at==null)o.at=R.cur;if(!o.silent){push({who:'me',text:o.label||q,whole:o.kind==='whole'});o.silent=true}
  if(!o.msg&&(mode==='game'&&ENG_KINDS.has(o.kind)||mode==='review'&&REV_KINDS.has(o.kind))){const my0=gen;const m=push({who:'coach',text:'',pending:true,status:'Engine rechnet …',ref:o.at,k:o.kind});o.msg=m;
-  let h='';try{h=await engineHint(o.kind)}catch{}if(my0!==gen)return;
+  let h='';o.ln=[];try{h=await engineHint(o.kind,o.ln)}catch{}if(my0!==gen)return;
   if(o.kind==='whole'&&!h){m.pending=false;m.status='';m.text='Die Analyse dieser Partie ist noch nicht fertig. Versuch es gleich noch einmal.';upd(m);return}
-  m.eng=h||'';if(o.kind==='whole'&&h&&mode==='review'){m.acts=wholeActs();m.keep=true}m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
+  m.eng=h||'';if(mode==='game')linkMsg(m,o.ln=gameLines(o.kind,o.ln));if(o.kind==='whole'&&h&&mode==='review'){m.acts=wholeActs();m.keep=true}m.status=h?'Coach erklärt gleich …':'Coach antwortet gleich …'
   if(!sample){m.pending=false;m.status='';if(!h)m.text=fallback(o.kind);upd(m);saveGame();return}
   upd(m);saveGame()}
  if(asking){queue.push([q,o]);return}
  if(!sample){if(!o.msg)coachSay(o.kind==='threat'?await threatText():fallback(o.kind));saveGame();return}
- const m=o.msg||push({who:'coach',text:'',pending:true,ref:o.at,k:o.kind});m.pending=true;let got=false;upd(m);
+ const m=o.msg||push({who:'coach',text:'',pending:true,ref:o.at,k:o.kind});m.pending=true;upd(m);
  asking=new AbortController();const my=asking;syncSend();
  const t0=performance.now();m.timing='';let stBase='Engine rechnet …';
- const showSt=()=>{if(got||!m.pending)return;const sec=Math.floor((performance.now()-t0)/1000);m.status=stBase+(sec>=3?` ${sec} s`:'');
+ const showSt=()=>{if(!m.pending)return;const sec=Math.floor((performance.now()-t0)/1000);m.status=stBase+(sec>=3?` ${sec} s`:'');
   const el=document.querySelector(`.msg[data-id="${m.id}"] .st`);if(el)el.textContent=m.status;else upd(m)};
  const setSt=t=>{stBase=t;showSt()};showSt();const tick=setInterval(showSt,1000);
  try{await Promise.race([ana(mode==='review'?R.fens[o.at]:g.fen()),sleep(5000)])}catch{}
- let checks='';if(o.kind==='free')try{checks=await moveChecks(q)}catch{}
- if(o.kind==='threat'&&mode==='game')try{checks=threatFacts(await threats())}catch{}
- const tPre=performance.now()-t0;let tFirst=0;if(!my.signal.aborted)setSt('Coach formuliert …');
+ const inGame=mode==='game';let lines=o.ln||[],checks='';if(o.kind==='free')try{checks=await moveChecks(q,lines)}catch{}
+ if(THREAT_KINDS.has(o.kind)&&inGame&&!S.over)try{const t=await threats();lines.push(...threatLines(t));checks+=(checks?'\n':'')+threatFacts(t)}catch{}
+ const tPre=performance.now()-t0;if(!my.signal.aborted)setSt('Coach formuliert …');
  const seen=m.eng&&o.kind!=='mistake'?`\nDer Schüler sieht direkt über deiner Antwort schon diese Antwort der Engine: „${m.eng.replace(/\*\*/g,'')}“. ${o.kind==='whole'?'Wiederhole ihre Zahlen nicht, deute sie.':'Wiederhole sie nicht, erkläre in 2–4 Sätzen das Warum dahinter.'}`:'';
- const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':mode==='review'?'Nachbesprechung':'Aktuelle Partie'} ===\n${context(o.kind,o.at)}${checks?'\n'+checks:''}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}${seen}`;
- try{const r=await sample(prompt,{signal:my.signal,onText:({text})=>{if(!tFirst)tFirst=performance.now()-t0;got=true;m.text=text;upd(m)}});if(r.text){m.text=r.text;got=true}
-  const st=r.stats;if(st)m.timing=timing(st,performance.now()-t0,tFirst,tPre,r.model)}
- catch(e){if(my.signal.aborted)m.text=(got?m.text:'')+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
-  if(e&&e.stats)m.timing=timing(e.stats,performance.now()-t0,tFirst,tPre,'');
-  if(got)m.text+=`\n\n(${msg})`;else if(m.eng)m.text=`(Keine Erklärung vom Coach: ${msg})`;else{let h='';try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
+ const known=ownText(context(o.kind,o.at)+(checks?'\n'+checks:''));if(mode==='game')lines=gameLines(o.kind,lines);let C=null;try{C=checkCtx(o.kind,o.at,q,m.eng,lines,known)}catch(e){console.error(e)}
+ const prompt=`${INSTR}\n\n=== ${mode==='train'?'Trainingsaufgabe':mode==='review'?'Nachbesprechung':'Aktuelle Partie'} ===\n${known}\n\n=== Bisheriges Gespräch ===\n${transcript()||'(noch nichts)'}\n\n=== Anliegen ===\n${q}${seen}`;
+ // Nichts erscheint ungeprüft: Die Antwort wird gesammelt, geprüft und bei Fehlern einmal neu verlangt. raw: zuletzt empfangener Text, safe: davon geprüft
+ let raw='',safe='',fix='',st=null,mdl='';const get=async p=>{raw='';const r=await sample(p,{signal:my.signal,onText:({text})=>{raw=text}});st=r.stats||st;mdl=r.model||mdl;return raw=r.text||raw};
+ const chk=t=>{try{return checkText(t,C)}catch(e){console.error(e);throw Error('Diese Antwort ließ sich nicht am Brett prüfen, deshalb zeige ich sie nicht.')}};
+ try{let t=await get(prompt);const bad=chk(t);
+  if(bad.length){safe=cutText(t,bad);fix=' · nach Brettprüfung korrigiert';setSt('Coach korrigiert sich …');
+   try{const t2=await get(prompt+fixPrompt(t,bad)),b2=chk(t2);if(b2.length){const x=cutText(t2,b2);t=x.length>safe.length?x:safe;fix=' · nach Brettprüfung gekürzt'}else t=t2||safe}
+   catch(e){if(my.signal.aborted)throw e;t=safe;fix=' · nach Brettprüfung gekürzt'}}
+  m.text=t||(m.eng?'(Die Erklärung des Coachs passte nicht zum Brett, deshalb zeige ich sie nicht.)':'Dazu hatte der Coach keine Antwort, die zum Brett passt. Frag bitte noch einmal, am besten etwas genauer.');
+  if(st)m.timing=timing(st,performance.now()-t0,tPre,mdl)+fix}
+ catch(e){let part=safe;if(!part&&raw&&C)try{part=doneText(raw,C)}catch{}
+  if(my.signal.aborted)m.text=part+' …(abgebrochen)';else{const msg=(e&&e.message)||'Ich bin gerade nicht erreichbar. Versuch es gleich nochmal.';
+  if(e&&e.stats)m.timing=timing(e.stats,performance.now()-t0,tPre,'');
+  if(part)m.text=part+`\n\n(${msg})`;else if(m.eng)m.text=`(Keine Erklärung vom Coach: ${msg})`;else{let h='';try{h=await engineHint(o.kind)}catch{}m.text=msg+(h?`\n\n**Solange hilft die Engine:** ${h}`:'')}}}
  clearInterval(tick);
  if(!String(m.text).replace(' …(abgebrochen)','').trim()&&m.fb&&!m.eng)m.text=m.fb;
- m.pending=false;m.status='';asking=null;syncSend();upd(m);saveGame();
+ if(inGame&&mode==='game')linkMsg(m,lines);m.pending=false;m.status='';asking=null;syncSend();upd(m);saveGame();
  if(queue.length){const[q2,o2]=queue.shift();ask(q2,o2)}}
 const fs_=x=>(x/1000).toFixed(1).replace('.',',')+' s';
-function timing(st,total,tFirst,tPre,model){
- return`⏱ ${fs_(total)} gesamt${tFirst?` · erstes Wort nach ${fs_(tFirst)}`:''} · Engine vorab ${fs_(tPre)} · KI bis zur ersten Ausgabe ${fs_(st.waitMs||0)} · Schreiben ${fs_(st.writeMs||0)}`+
+function timing(st,total,tPre,model){
+ return`⏱ ${fs_(total)} gesamt · Engine vorab ${fs_(tPre)} · KI bis zur ersten Ausgabe ${fs_(st.waitMs||0)} · Schreiben ${fs_(st.writeMs||0)}`+
   (st.thoughtTokens!=null?` · Denk-Tokens ${st.thoughtTokens}`:'')+(model?` · ${model}`:'')+(st.think?` · Denkstufe ${st.think}`:'')}
 /* Antworten der Engine auf die Standard-Knöpfe (ohne KI). Leer, wenn die Engine dazu nichts Sicheres sagen kann. */
 const DEIN={k:'deinem König',q:'deiner Dame',r:'deinem Turm',b:'deinem Läufer',n:'deinem Springer',p:'einem Bauern'};
-async function engineHint(kind){if(mode==='review')return reviewHint(kind);if(mode!=='game')return'';const r=lastRec(),fen=g.fen(),mine=g.turn()===S.color&&!S.over;
- if(kind==='threat')return S.over?'':threatText();
+async function engineHint(kind,lines=[]){if(mode==='review')return reviewHint(kind);if(mode!=='game')return'';const r=lastRec(),fen=g.fen(),mine=g.turn()===S.color&&!S.over;
+ if(kind==='threat')return S.over?'':threatText(lines);
  if(kind==='last')return r?`Dein Zug ${r.san} war: **${CN[r.cls]}**.${r.cls==='best'||r.cls==='gut'?'':` Besser war **${r.best}**.`}`:'';
  if(!mine)return'';
  let a=anaNow(fen);if(!a)a=await Promise.race([ana(fen),sleep(5000).then(()=>null)]);if(!a||!a.cands[0]||g.fen()!==fen)return'';
@@ -672,30 +933,30 @@ async function engineHint(kind){if(mode==='review')return reviewHint(kind);if(mo
   return`Denk über einen Zug mit ${DEIN[mv.piece]} nach.`}
  if(kind==='trade'){const caps=g.moves({verbose:true}).filter(m=>m.captured).sort((x,y)=>VAL[y.captured]-VAL[x.captured]).slice(0,4);
   if(!caps.length)return`Gerade kannst du nichts schlagen. Der beste Zug ist **${b.san}**.`;
-  const out=[];for(const m of caps){const uci=m.from+m.to+(m.promotion||'');const c=a.cands.find(x=>x.move===uci);let v=c?c.v:null;
-   if(v==null){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});try{v=(await ana(t.fen(),{depth:11,time:900,mpv:1})).value}catch{continue}}
-   if(g.fen()!==fen)return'';const d=s*(b.v-v);
+  const out=[];for(const m of caps){const uci=m.from+m.to+(m.promotion||'');const c=a.cands.find(x=>x.move===uci);let v=c?c.v:null,fol=c?c.line.slice(1):[];
+   if(v==null){const t=new Chess(fen);t.move({from:m.from,to:m.to,promotion:m.promotion});try{const x=await ana(t.fen(),{depth:11,time:900,mpv:1});v=x.value;fol=x.cands[0]?x.cands[0].line:[]}catch{continue}}
+   if(g.fen()!==fen)return'';const d=s*(b.v-v);lines.push([fen,[de(m.san),...fol],d<=100]);
    out.push(`**${de(m.san)}** ${d<=30?'gut':d<=100?'spielbar':d<=250?'schwächer':'schlecht'} (danach: ${words(v,S.color)})`)}
   if(!out.length)return'';
   return`Deine Schlagzüge laut Engine: ${out.join(', ')}. ${caps.some(m=>m.from+m.to+(m.promotion||'')===b.move)?'Der beste Zug ist':'Besser als jeder Schlagzug ist'} **${b.san}**.`}
  return''}
-async function threatText(){const t=await threats();if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,d=t.drohungen[0];
+async function threatText(lines=[]){const t=await threats();lines.push(...threatLines(t));if(!t.drohungen)return t.hinweis;const me=g.turn()===S.color,d=t.drohungen[0];
  let x=`${t.drohende_seite} droht vor allem **${d.zug}**${d.gw?` (${d.gw})`:''}.`;
  if(t.bedroht.length)x+=` ${me?'Achtung, bei dir gefährdet':'Gefährdet bei '+colorName(g.turn())}: ${t.bedroht.join('; ')}.`;
  if(me&&t.drohend.length)x+=` Deine Chance, beim Gegner gefährdet: ${t.drohend.join('; ')}.`;return x}
 function mistake(ply){const r=S.recs[ply];const n=S.tries[ply]||1;
  const fb=r.cls==='chance'?`Hier war ein **Matt in ${r.mate}** möglich, es beginnt mit **${r.best}**. Du stehst trotzdem weiter gut.`:`Nach ${r.san} hat dein Gegner **${r.reply}** (Folge: ${r.replyLine}). Besser war **${r.best}**.`;
- const m=push({who:'coach',kind:'mistake',ply,cls:r.cls,label:`${r.no} ${r.san}`,text:fb,fb});saveGame();if(!sample)return;
+ const m={who:'coach',kind:'mistake',ply,cls:r.cls,label:`${r.no} ${r.san}`,text:fb,fb},ln=gameLines('mistake');linkMsg(m,ln);push(m);saveGame();if(!sample)return;
  const s=S.color==='w'?1:-1,prev=S.recs[ply-2];
  let what=r.cls==='chance'?`Er hat ein Matt in ${r.mate} verpasst, steht aber weiterhin gut.`:`Das Urteil lautet ${CN[r.cls]}.`;
  if(r.cls==='chance'&&prev&&!(isMate(prev.after)&&s*prev.after>0))what+=' Das Matt ist erst durch den letzten Zug des Gegners entstanden; sag das in einem Halbsatz.';
  const again=n>1?`\nDas ist sein ${n}. Versuch an dieser Stelle, die Idee von ${r.best} kennt er schon. Antworte in 1–2 Sätzen mit einem neuen Blickwinkel, zum Beispiel einer Frage, die er sich vor dem Zug stellen soll.`:'';
  const q=`[Automatische Meldung der App] Der Schüler hat gerade ${r.no} ${r.san} gespielt. ${what}${r.theme?` Fehlerart: ${THEMES[r.theme][0]}.`:''}
-Besser war ${r.best} (danach: ${words(r.before,S.color)}). Folge: ${r.bestSay||r.bestNarr}
-Stärkste Antwort des Gegners auf ${r.san} (er hat noch NICHT gezogen; danach: ${words(r.after,S.color)}): ${r.replySay||r.replyNarr}${again}
+Besser war ${r.best} (danach: ${words(r.before,S.color)}). Folge: ${ownText(r.bestSay||r.bestNarr)}
+Stärkste Antwort des Gegners auf ${r.san} (er hat noch NICHT gezogen; danach: ${words(r.after,S.color)}): ${ownText(r.replySay||r.replyNarr)}${again}
 ${n>1?'':`Erkläre in 2–4 Sätzen, was an ${r.san} das Problem ist und welche Idee hinter ${r.best} steckt. `}Stütze dich nur auf diese Folgen und die Stellungsangaben.
 Der Schüler sieht direkt über deiner Antwort schon diesen Hinweis der App: „${fb.replace(/\*\*/g,'')}“. Wiederhole ihn nicht, erkläre das Warum.`;
- m.eng=fb;m.text='';ask(q,{silent:true,msg:m,kind:'mistake'})}
+ m.eng=fb;m.text='';ask(q,{silent:true,msg:m,kind:'mistake',ln})}
 const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut oder schlecht daran, und was wäre besser gewesen?'],
  ['best','Bester Zug?','Was ist jetzt der beste Zug für mich, und warum? Erkläre die Idee dahinter.'],
  ['threat','Was droht?','Was droht mir gerade? Gibt es gefährdete Figuren oder Angriffe, auf die ich achten muss?'],
@@ -705,8 +966,8 @@ const CHIPS=[['last','Mein letzter Zug?','Wie war mein letzter Zug? Was war gut 
 const TCHIPS=[['hint','Tipp','Gib mir einen Tipp für diese Aufgabe, ohne den Lösungszug zu verraten.'],['why','Was war schlecht?','Was war an dem Zug, den ich in der Partie hier gespielt habe, schlecht? Verrate die Lösung noch nicht.'],['solve','Lösung zeigen',''],['end','Training beenden','']];
 function renderChips(){const box=$('chips');if(box.dataset.mode===mode)return;box.dataset.mode=mode;box.textContent='';for(const[k,l,q]of(mode==='train'?TCHIPS:mode==='review'?RCHIPS:CHIPS)){const b=document.createElement('button');b.textContent=l;if(k==='ask'){b.id='bAsk';b.setAttribute('aria-label','Eigene Frage an den Coach');b.title='Eigene Frage'}b.onclick=()=>chip(k,l,q);box.appendChild(b)}}
 function chip(k,l,q){if(mode==='review')return reviewChip(k,l,q);if(mode==='train'){if(k==='solve')return showSolution();if(k==='end')return endTraining();return ask(q,{label:l,kind:k})}
- if(k==='best'&&g.turn()===S.color&&!S.over){const a=anaNow(g.fen());if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}ask(q,{label:l,kind:k})}
-$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking){asking.abort();toggleAsk(false)}return}$('q').value='';syncSend();toggleAsk(false);ask(q,{kind:'free'})});
+ peekOff();if(k==='best'&&g.turn()===S.color&&!S.over){const a=anaNow(g.fen());if(a&&a.cands[0]){arrows=[{uci:a.cands[0].move,color:'#1f9d5c'}];renderBoard()}}ask(q,{label:l,kind:k})}
+$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q){if(asking){asking.abort();toggleAsk(false)}return}$('q').value='';syncSend();toggleAsk(false);if(mode==='game')peekOff();ask(q,{kind:'free'})});
 /* Analyse: Das Eingabefeld erscheint erst nach ✎ und verschwindet nach dem Senden wieder, damit die Antwort Platz hat. */
 let askOpen=false;
 function syncAsk(){const on=mode==='review'&&askOpen;document.querySelector('.app').classList.toggle('askopen',on);const b=$('bAsk');if(b)b.classList.toggle('on',on)}
@@ -745,8 +1006,10 @@ function showSolution(){if(mode!=='train'||T.solved||thinking)return;trainBack()
 /* Züge im Text antippbar, wie in der Partie-Analyse. Bekannt sind nur Folgen der Engine zu dieser Aufgabe: der Partiezug mit der Antwort darauf,
    die eigenen Versuche und, erst wenn die Aufgabe gelöst ist, die Lösung (sonst verriete die Kopfzeile sie beim Antippen).
    Grüner Pfeil: Lösung oder gleichwertiger Zug. Oranger Pfeil: Partiezug und falsche Versuche samt Folge. */
+/* Folge ab fen in Kurznotation nachspielen; endet vor dem ersten unmöglichen Zug */
+function lineOf(fen,sans,o){const t=new Chess(fen),L={...o,san:[],uci:[],no:[]};for(const x of sans){const no=noOf(t.fen()),m=t.move(en(x));if(!m)break;L.san.push(de(m.san));L.uci.push(m.from+m.to+(m.promotion||''));L.no.push(no)}return L}
 function tLines(i){const p=T.list[i],tr=T.tried[i]||[],open=i===T.i&&!T.solved,key=i+'|'+open+'|'+tr.length;if(T.lk===key)return T.lc;
- const mk=(sans,ok)=>{const t=new Chess(p.fen),L={p:i,ok,san:[],uci:[],no:[]};for(const x of sans){const no=noOf(t.fen()),m=t.move(en(x));if(!m)break;L.san.push(de(m.san));L.uci.push(m.from+m.to+(m.promotion||''));L.no.push(no)}return L};
+ const mk=(sans,ok)=>lineOf(p.fen,sans,{p:i,ok});
  const sp=x=>String(x||'').split(' ').filter(Boolean);T.lk=key;
  return T.lc=[mk([p.played,...sp(p.replySan)],false),...tr.map(x=>mk(x.san,x.ok)),...(open?[]:[mk(p.lineSan?sp(p.lineSan):[p.bestSan],true)])]}
 function trainTap(el){if(thinking)return;const i=+el.dataset.at,p=T.list[i],u=el.dataset.uci.split(','),L=tLines(i).find(L=>L.uci.slice(0,u.length).join()===u.join()),v=varAt(p.fen,u);if(!L||!v)return;
@@ -823,7 +1086,7 @@ function goTo(i){if(mode!=='review')return;i=Math.max(0,Math.min(R.n,i));R.cur=i
 const MV_RE=/(?:(\d{1,3}) ?(\.\.\.|…|\.) ?)?([KDTLS][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[DTLS])?|[0O]-[0O](?:-[0O])?)([+#])?([!?]{1,2})?(?![\wäöüÄÖÜß-])/g;
 const mvKey=t=>{t=t.replace(/[+#!?]/g,'').replace(/O/g,'0');if(t==='0-0'||t==='0-0-0')return t;const m=/^([KDTLS]?)([a-h]?[1-8]?)x?([a-h][1-8])(=[DTLS])?$/.exec(t);return m?(m[1]||'P'+m[2].replace(/\d/g,''))+m[3]+(m[4]||''):t};
 function mvLines(p){if(p<0||p>R.n)return[];const L=[{p,g:1,san:R.mv.slice(p,p+6).map(x=>de(x.san))}],a=evAt(p);if(a)for(const c of a.cands)L.push({p,san:c.line,uci:c.pv});return L}
-function mvHit(st,L,j){st.last={key:mvKey(L.san[j]),ply:L.p+j,L};return st.hit=L.g?{go:L.p+j+1}:{at:L.p,uci:L.uci.slice(0,j+1)}}
+function mvHit(st,L,j){st.last={key:mvKey(L.san[j]),ply:L.p+j,L};if(st.used)st.used.set(L,Math.max(st.used.get(L)||0,j+1));return st.hit=L.g?{go:L.p+j+1}:{at:L.at??L.p,uci:L.uci.slice(0,j+1)}}
 function mvFind(st,key,no,again){
  if(again&&st.last&&st.last.key===key)return st.hit;  // „**Dxe5** (Folge: Dxe5 Dxe5 …)“: die Folge beginnt noch einmal mit demselben Zug
  if(no&&st.lines){for(const L of st.lines){const j=L.no.findIndex((n,j)=>n===no&&mvKey(L.san[j])===key);if(j>=0)return mvHit(st,L,j)}return null}
@@ -831,7 +1094,7 @@ function mvFind(st,key,no,again){
  if(!st.lines&&st.ctx==null)return null;const Ls=st.lines?(st.last?[st.last.L]:[]).concat(st.lines):(st.why?[st.ctx-1,st.ctx]:[st.ctx,st.ctx-1]).flatMap(mvLines);
  // Zugfolge: zuerst eine Folge (Partie oder Engine), in der der vorige Zug an derselben Stelle steht und dieser direkt danach
  if(st.last)for(const L of Ls){const j=st.last.ply+1-L.p;if(j>=1&&L.san[j]&&mvKey(L.san[j-1])===st.last.key&&mvKey(L.san[j])===key)return mvHit(st,L,j)}
- for(let j=0;j<10;j++)for(const L of Ls)if(L.san[j]&&mvKey(L.san[j])===key)return mvHit(st,L,j);
+ for(const old of[false,true])for(let j=0;j<10;j++)for(const L of Ls)if((L.played===2)===old&&L.san[j]&&mvKey(L.san[j])===key)return mvHit(st,L,j);
  return null}
 function mdMv(t,st,trust){t=String(t??'');if(!R&&!st.lines)return md(t);
  const ms=[...t.matchAll(MV_RE)].filter(m=>!m.index||!/[\wäöüÄÖÜß]/.test(t[m.index-1])),bold=[...t.matchAll(/\*\*(.+?)\*\*/g)].map(b=>[b.index,b.index+b[0].length]);
@@ -845,7 +1108,7 @@ function mdMv(t,st,trust){t=String(t??'');if(!R&&!st.lines)return md(t);
 /* Antippen: Partiezug → hinspringen. Zug aus einer Engine-Folge → Bezugsstellung, die Folge bis kurz davor nachspielen und nur
    diesen einen Zug als Pfeil zeigen (mehrere Pfeile auf der Ausgangsstellung zeigten Züge von Feldern, auf denen noch nichts steht).
    Die Kopfzeile sagt „nicht gespielt“; ◀ ▶, Wischen oder die Zugleiste führen zurück in die Partie. */
-function mvTap(el){if(mode==='train')return trainTap(el);if(mode!=='review')return;if(el.dataset.go){goTo(+el.dataset.go);return}
+function mvTap(el){if(mode==='train')return trainTap(el);if(mode==='game')return gameTap(el);if(mode!=='review')return;if(el.dataset.go){goTo(+el.dataset.go);return}
  const u=el.dataset.uci.split(',');goTo(+el.dataset.at);const v=varAt(R.fens[R.cur],u);if(!v)return;
  if(u.length>1){g=v.g;lastMv=v.last;R.vlab=`<b>Variante</b> · ${esc(v.sans.join(' '))} <b>${esc(v.san)}</b> · nicht gespielt`}
  arrows=[{uci:u.at(-1),color:'#1f9d5c'}];renderBoard();renderReviewInfo()}
@@ -853,6 +1116,20 @@ function mvTap(el){if(mode==='train')return trainTap(el);if(mode!=='review')retu
 function varAt(fen,u){const mvOf=x=>({from:x.slice(0,2),to:x.slice(2,4),promotion:x[4]}),t=new Chess(fen),sans=[];let last=null;
  for(const x of u.slice(0,-1)){last=t.move(mvOf(x));if(!last)return null;sans.push(de(last.san))}
  const c=new Chess(t.fen()).move(mvOf(u.at(-1)));return c&&{g:t,last,sans,san:de(c.san)}}
+/* Laufende Partie: Jede Coach-Nachricht merkt sich in m.ln nur die Folgen, auf die im Text wirklich ein Link zeigt ([Stellung, Züge, gut?, gespielt?]).
+   So bleiben die Links nach Zurücknehmen, Weiterspielen und Neuladen richtig. Antippen zeigt die Stellung vor dem Zug und den Zug als Pfeil:
+   grün = gut für den Schüler, orange = Fehler und seine Folgen, Zug oder Drohung des Gegners. Die Partie selbst (g) bleibt unberührt. */
+const lnCache=new WeakMap(),mkLines=ln=>ln.map(([fen,san,ok,played],i)=>{const f=fen.split(' ');return lineOf(fen,san,{fen,at:i,p:2*(f[5]-1)+(f[1]==='b'?1:0),ok:!!ok,played})});
+function msgLines(m){let c=lnCache.get(m);if(!c||c.ln!==m.ln){c={ln:m.ln,L:mkLines(m.ln.map(([f,x,...o])=>[f,x.split(' '),...o]))};lnCache.set(m,c)}return c.L}
+const plainText=m=>!m.k&&!m.eng;  // Text der App selbst (Fehlermeldung ohne KI): fette Bauernzüge sind dort immer Züge
+function linkMsg(m,lines){const L=mkLines(lines),used=new Map(),st=()=>({lines:L,last:null,used});if(m.eng)mdMv(m.eng,st(),true);if(m.text)mdMv(m.text,st(),plainText(m));
+ m.ln=L.filter(x=>used.has(x)).map(x=>[x.fen,x.san.slice(0,used.get(x)).join(' '),x.ok?1:0,x.played||0]);if(!m.ln.length)delete m.ln}
+let peek=null;const peekKey=()=>[mode,gen,S.gid,S.moves.length,S.paused].join('|');  // gilt nur, solange sich an der Partie nichts ändert
+const peeking=()=>peek&&peek.key===peekKey()?peek:(peek=null);
+function gameTap(el){const m=S.chat.find(x=>x.id===+el.closest('.msg').dataset.id),L=m&&m.ln&&msgLines(m)[+el.dataset.at];if(!L)return;const u=el.dataset.uci.split(','),v=varAt(L.fen,u);if(!v)return;
+ sel=null;legal=[];promo=null;peek={key:peekKey(),g:v.g,last:v.last,arrows:[{uci:u.at(-1),color:L.ok?'#1f9d5c':'#d9731a'}],
+  label:`<b>${L.played&&u.length===1?'Gespielt':'Variante'}</b> · ${noOf(L.fen)} ${v.sans.map(x=>esc(x)+' ').join('')}<b>${esc(v.san)}</b>`};renderBoard();renderInfo()}
+function peekOff(){if(!peek)return false;peek=null;renderBoard();renderInfo();return true}
 $('msgs').addEventListener('click',e=>{const el=e.target.closest('.mv');if(el)mvTap(el)});
 $('msgs').addEventListener('keydown',e=>{const el=e.target.closest('.mv');if(el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();mvTap(el)}});
 function nextMistake(){for(let d=0;d<R.n;d++){const k=(R.cur+d)%R.n;const r=recR(k);if(r&&r.mine&&r.ok&&FLAG.has(r.cls)){goTo(k+1);return}}
@@ -911,9 +1188,10 @@ function reviewContext(i){const fen=R.fens[i],mc=R.color,t=new Chess(fen),turn=t
  L.push(`NACHBESPRECHUNG einer bereits gespielten Partie gegen einen menschlichen Gegner. Der Schüler spielte ${colorName(mc)}. Er blättert durch die Partie; es gilt die angezeigte Stellung. Ältere Nachrichten können sich auf andere Stellungen beziehen.`);
  L.push(`Partie bis zur angezeigten Stellung: ${pgnR(i,24)||'(Startstellung)'}`);
  L.push(`Am Zug: ${colorName(turn)}${turn===mc?' (der Schüler)':' (der Gegner)'}${t.in_check()?', steht im Schach':''}${t.game_over()?'. Die Partie ist hier zu Ende':''}`);
- const m=material(fen),dm=m.w-m.b;L.push('Figuren: '+pieceList(fen),`Materialbilanz: ${dm?(dm>0?'Weiß':'Schwarz')+' +'+Math.abs(dm):'ausgeglichen'}`,...facts(fen));
+ if(i)L.push(moveFacts(R.mv[i-1],noOf(R.fens[i-1]),fen));
+ const m=material(fen),dm=m.w-m.b;L.push(pieceList(fen),`Materialbilanz: ${dm?(dm>0?'Weiß':'Schwarz')+' +'+Math.abs(dm):'ausgeglichen'}`,...facts(fen));
  if(a){L.push(`Stand für den Schüler: ${words(a.value,mc)}`);
-  if(a.cands.length)L.push(`Beste Züge für ${colorName(turn)} in der angezeigten Stellung, bester zuerst (jeweils mit der erwarteten Folge, so nicht gespielt):\n`+a.cands.slice(0,3).map((c,k)=>`${k+1}) ${c.san} (danach: ${words(c.v,mc)}): ${say(fen,c.pv,k?3:5)}`).join('\n'))}
+  if(a.cands.length)L.push(`Beste Züge für den ${turn===mc?'Schüler':'Gegner'} in der angezeigten Stellung, bester zuerst (jeweils mit der erwarteten Folge, so nicht gespielt):\n`+a.cands.slice(0,3).map((c,k)=>`${k+1}) ${c.san} (danach: ${words(c.v,mc)}): ${say(fen,c.pv,k?3:5)}`).join('\n'))}
  const r=i>0?recR(i-1):null;
  if(r&&r.ok)L.push(`Zuletzt gespielter Zug (${r.mine?'vom Schüler':'vom Gegner'}): ${r.no} ${r.san}, Urteil: ${CN[r.cls]}${r.cls==='chance'?` (Matt in ${r.mate} verpasst)`:''}${r.theme?', Fehlerart: '+THEMES[r.theme][0]:''}.${r.cls==='best'?'':`\n  Besser war ${r.best}: ${r.bestSay||r.bestNarr||r.bestLine}\n  Stärkste Antwort auf ${r.san}: ${r.replySay||r.replyNarr||r.replyLine}`}`);
  if(i<R.n)L.push(`So ging die Partie tatsächlich weiter: ${say(fen,R.rec.moves.slice(i,i+4),4)}`);
@@ -1236,7 +1514,7 @@ $('bakFile').onchange=async e=>{const inp=e.currentTarget,f=inp.files&&inp.files
 /* Löscht nur Partien gegen die Engine und ihre Aufgaben; importierte Aufgaben samt Lernstand bleiben (sie entstünden nicht neu, siehe rec.pz) */
 let resetT;$('bReset').onclick=()=>{const b=$('bReset');if(b.dataset.arm){P.games=[];P.puzzles=P.puzzles.filter(p=>p.imp);P.learned=P.learnedImp||0;saveProf();delete b.dataset.arm;b.textContent='Engine-Fortschritt gelöscht';renderProg();renderTrainBtn();return}
  b.dataset.arm='1';b.textContent='Engine-Partien und ihre Aufgaben löschen? Noch einmal tippen';clearTimeout(resetT);resetT=setTimeout(()=>{delete b.dataset.arm;b.textContent='Engine-Fortschritt löschen'},4000)};
-$('bUndo').onclick=()=>{if(mode==='review'){goTo(R.cur-1);return}if(mode==='train'){trainBack();return}if(S.paused!=null){act('undo',S.paused);return}undo()};$('bFlip').onclick=()=>{flipped=!flipped;renderBoard()};
+$('bUndo').onclick=()=>{if(mode==='review'){goTo(R.cur-1);return}if(mode==='train'){trainBack();return}if(peeking()&&peekOff())return;if(S.paused!=null){act('undo',S.paused);return}undo()};$('bFlip').onclick=()=>{flipped=!flipped;renderBoard()};
 addEventListener('keydown',e=>{if(e.key==='Escape'){$('sheet').hidden=true;$('imp').hidden=true;$('stat').hidden=true;return}
  if(mode!=='review'||!$('sheet').hidden||!$('imp').hidden||!$('stat').hidden||/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName))return;
  const to={ArrowLeft:R.cur-1,ArrowRight:R.cur+1,Home:0,End:R.n}[e.key];if(to!=null){e.preventDefault();goTo(to)}});

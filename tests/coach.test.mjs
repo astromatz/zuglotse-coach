@@ -38,6 +38,63 @@ async function setup(browser, { key, gemini }) {
 const chip = (page, label) => page.locator('#chips button', { hasText: label }).click();
 const lastCoach = page => page.locator('.msg.coach').last();
 
+/* Stellung vom iPad (27.12.2026): Der Coach schrieb „Sein Springer auf d5“, dort steht ein Bauer. Der Schüler hat Weiß und ist am Zug. */
+const IPAD = 'e2e4 c7c6 d2d4 d7d5 e4d5 c6d5 b1c3 e7e6 f1b5 b8d7 b5a4 a7a6 a4b3 b7b5 c1e3 d7f6 g1f3 d8c7 e1g1 a8b8 f3e5 b8b7 d1f3 f8d6 f1e1 g8e7'.split(' ');
+const KI = {
+  gemini: sse,
+  anthropic: t => [{ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 7 } }, { type: 'message_stop' }].map(e => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''),
+  openai: t => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\ndata: [DONE]\n\n`
+};
+/* Laufende Partie mit simulierter KI. Die Antworten kommen der Reihe nach (503 = überlastet), window.seen sammelt alles, was je im Chat stand. */
+async function partie(browser, { ki = 'gemini', antworten = [], moves = IPAD, vp, haengt } = {}) {
+  const page = await browser.newPage(vp), prompts = [], errs = [];
+  page.on('pageerror', e => errs.push(e.message));
+  await page.route(/^https:\/\/(generativelanguage\.googleapis|api\.anthropic|api\.openai)\.com\//, async r => {
+    prompts.push(r.request().postData() || '');
+    const a = antworten[Math.min(prompts.length, antworten.length) - 1], headers = { 'access-control-allow-origin': '*' };
+    await r.fulfill(a === 503 ? { status: 503, headers, contentType: 'application/json', body: '{"error":{"message":"high demand"}}' } : { status: 200, headers, contentType: 'text/event-stream', body: KI[ki](a) });
+  });
+  await page.addInitScript(({ ki, moves, key, haengt }) => {
+    window.seen = ''; new MutationObserver(() => { const m = document.getElementById('msgs'); if (m) window.seen += '\n' + m.textContent }).observe(document, { childList: true, subtree: true, characterData: true });
+    if (haengt) { const f = window.fetch; window.fetch = (u, o = {}) => /googleapis/.test(String(u)) ? Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(haengt)); o.signal && o.signal.addEventListener('abort', () => c.error(new DOMException('Stopp', 'AbortError'))) } }))) : f(u, o) }
+    if (sessionStorage.getItem('init')) return;
+    sessionStorage.setItem('init', '1'); localStorage.clear();
+    localStorage.setItem('zlc_game', JSON.stringify({ color: 'w', moves, recs: {}, chat: [], paused: null, log: [], tries: {}, undos: 0, gid: 1 }));
+    localStorage.setItem('zlc_set', JSON.stringify({ batch: false, times: true }));
+    if (key) localStorage.setItem('zuglotse_ai_v1', JSON.stringify({ provider: ki, apiKey: 'test', model: '' }));
+  }, { ki, moves, key: !!antworten.length || !!haengt, haengt });
+  await page.goto(URL);
+  await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+  return { page, prompts, errs };
+}
+const fertig = page => page.waitForFunction(() => { const m = [...document.querySelectorAll('.msg.coach')].at(-1); return m && !m.querySelector('.typing') }, null, { timeout: 30000 });
+const kiText = page => lastCoach(page).locator('.txt').innerText();
+const frage = async (page, q) => { await page.fill('#q', q); await page.press('#q', 'Enter') };
+const brett = page => page.evaluate(() => [...document.querySelectorAll('#board .sq')].map(d => { const p = d.querySelector('.pc'); return p ? d.dataset.sq + p.className.at(-1) + p.textContent : '' }).filter(Boolean).sort().join(' '));
+const pfeil = page => page.locator('#board svg.arrows g').evaluateAll(e => e.map(x => x.getAttribute('fill')).join());
+const kopfzeile = page => page.locator('#state').innerText();
+const partieStand = page => page.evaluate(() => JSON.parse(localStorage.getItem('zlc_game')));
+const GRUEN = '#1f9d5c', ORANGE = '#d9731a';
+
+/* Sätze zur Stellung vom iPad: so darf der Coach schreiben … */
+const WAHR = [
+  'Auf d5 steht kein Springer, dort ist ein Bauer (Schwarz).', 'Die Figuren, die d5 angreifen, sind Springer c3, Dame f3 und Läufer b3.', 'Dein Springer auf e5 wird vom Läufer auf d6 angegriffen.',
+  'Der schwarze Bauer auf d5 wird von deinem Läufer auf b3 angegriffen, ist aber durch den Bauern e6 gedeckt.', 'Sein Läufer auf d6 greift deinen Springer auf e5 an, aber der Bauer auf d4 deckt ihn.',
+  'Deine Dame auf f3 zielt auf f7 und schaut zusätzlich auf d5.', 'Dein schwarzfeldriger Läufer steht auf e3.', 'Dein Turm auf e1 steht auf der halboffenen e-Linie.', 'Dein Gegner hat gerade seinen Springer nach e7 gezogen.',
+  'Der Bauer d5 ist von drei weißen Figuren angegriffen.', 'Deine Springer auf c3 und e5 stehen aktiv.', 'Seine Figuren auf f6 und e7 schützen den Bauern d5.', 'Du hast schon rochiert, dein Gegner noch nicht.',
+  'Material ist ausgeglichen.', 'Nach Lg5 Sf5 kannst du mit Lxf6 den Springer schlagen.', 'Dein Läufer kann von e3 nach g5 ziehen.', 'Achte darauf, dass dein Springer auf e5 nicht verloren geht.',
+  'Dein Springer auf e5 ist im Visier des Läufers d6.', 'Sein Läufer d6 greift deinen Springer e5 an, und dieser ist gedeckt.', 'Dein Gegner hat mit cxd5 deinen Bauern geschlagen und greift nun deinen Springer e5 an.', 'Er greift deinen Springer an.'
+];
+/* … und das darf nie erscheinen: falsche Figur, falsches Feld, falscher Besitzer, falscher Zug, falsche Wirkung */
+const FALSCHE = [
+  'Sein Springer auf d5 wird von deinen Figuren schon unter Druck gesetzt.', 'Dein Springer auf d5 steht gut.', 'Auf d5 steht ein schwarzer Springer.', 'Dein Läufer auf d3 zielt auf h7.', 'Dein Läufer auf d6 greift an.',
+  'Der weiße Springer auf f6 ist aktiv.', 'Dein schwarzer Springer steht gut.', 'Dein Damenspringer auf d5 steht gut.', 'Deine Springer stehen auf c3 und d5.', 'Dein Turm auf der d-Linie ist stark.',
+  'Mit Sxd5 schlägst du den Läufer.', 'Mit Dxb7 gewinnst du einen Turm.', 'Spiele 13. Lg5 und greif an.', 'Mit Nxd5 gewinnst du einen Bauern.', 'Dein Springer auf e5 ist ungedeckt.', 'Dein Springer auf e5 hängt.',
+  'Dein Läufer auf b3 greift den Springer auf f6 an.', 'Dein Springer auf c3 deckt den Springer auf e5.', 'Der Springer auf f6 ist an den König gefesselt.', 'Mit Lg5 fesselst du den Springer auf f6.', 'Schwarz steht im Schach.',
+  'Dein Gegner kann matt setzen.', 'Dein weißfeldriger Läufer auf e3 ist stark.', 'Dein Turm auf e1 steht auf der offenen e-Linie.', 'Nutze deinen Freibauern.', 'Du hast einen Bauern mehr.', 'Du liegst materiell vorne.', 'Dein Gegner hat bereits rochiert.',
+  'Deine Dame auf f3 ist im Visier seines Läufers d6.', 'Sein Läufer d6 greift deinen Springer e5 an, und dieser ist ungedeckt.', 'Mit deinem Zug Lg5 hast du Druck gemacht.', 'Dein Läufer b3 hat den Springer auf d5 geschlagen.'
+];
+
 const browser = await chromium.launch();
 try {
   /* 0. Datenschutz: Beim Öffnen geht keine Anfrage an fremde Server, die Schrift kommt aus dem Repo */
@@ -226,6 +283,117 @@ try {
     ok(r.old.provider === 'gemini' && r.old.apiKey === 'AIza-alt', 'altes Zuglotse-Format ohne Anbieter gilt weiter als Gemini');
     await page.close();
   }
+  /* 7. Brettprüfung: Keine KI-Antwort erscheint, bevor sie Satz für Satz mit dem Brett verglichen ist, egal von welchem Anbieter */
+  const FALSCH = 'Sein Springer auf **d5** wird von deinen Figuren schon unter Druck gesetzt.', RICHTIG = 'Sein Bauer auf **d5** wird von deinem Springer c3, deiner Dame f3 und deinem Läufer b3 angegriffen.';
+  await Promise.all(Object.keys(KI).map(async ki => {
+    const { page, prompts, errs } = await partie(browser, { ki, antworten: [FALSCH, RICHTIG] });
+    await chip(page, 'Was droht?'); await fertig(page);
+    ok(prompts.length === 2 && /=== Korrektur ===/.test(prompts[1]) && /auf d5 steht ein schwarzer Bauer \(gehört dem Gegner\)/.test(prompts[1]), `${ki}: falsche Antwort geht mit der Begründung einmal zurück (${prompts.length} Anfragen)`);
+    ok(await kiText(page) === RICHTIG.replace(/\*/g, '') && !(await page.evaluate(() => window.seen)).includes('Springer auf d5'), `${ki}: die falsche Antwort war nie zu sehen, die korrigierte steht da`);
+    ok(/nach Brettprüfung korrigiert/.test(await lastCoach(page).locator('.tm').innerText()) && !errs.length, `${ki}: Zeitzeile nennt die Korrektur ${errs.join(' | ')}`);
+    await page.close();
+  }));
+  await Promise.all([
+    (async () => {
+      const { page, prompts } = await partie(browser, { antworten: [FALSCH + ' Achte auf deinen Springer e5.', FALSCH + ' Dein Springer e5 wird vom Läufer d6 angegriffen.', FALSCH, FALSCH, RICHTIG] });
+      await chip(page, 'Was droht?'); await fertig(page);
+      ok(prompts.length === 2 && await kiText(page) === 'Dein Springer e5 wird vom Läufer d6 angegriffen.', `zweimal falsch: nur der richtige Satz bleibt (${await kiText(page)})`);
+      ok(/nach Brettprüfung gekürzt/.test(await lastCoach(page).locator('.tm').innerText()), 'Zeitzeile nennt die Kürzung');
+      await chip(page, 'Bester Zug?'); await fertig(page);
+      ok(prompts.length === 4 && /passte nicht zum Brett/.test(await kiText(page)) && /Bester Zug ist/.test(await lastCoach(page).innerText()), 'nichts Richtiges übrig: Engine-Antwort bleibt, kurzer Hinweis statt falscher Erklärung');
+      await frage(page, 'Was greife ich an?'); await fertig(page);
+      ok(prompts.length === 5 && await kiText(page) === RICHTIG.replace(/\*/g, ''), 'richtige Antwort: keine zweite Anfrage');
+      await page.close();
+    })(),
+    (async () => {
+      const { page, prompts } = await partie(browser, { antworten: [FALSCH + ' Dein Springer e5 wird vom Läufer d6 angegriffen.', 503, FALSCH] });
+      await frage(page, 'Was ist hier los?'); await fertig(page);
+      ok(prompts.length === 2 && await kiText(page) === 'Dein Springer e5 wird vom Läufer d6 angegriffen.', 'Korrektur scheitert an 503: geprüfter Rest der ersten Antwort bleibt');
+      await frage(page, 'Und sonst?'); await fertig(page);
+      ok(/keine Antwort, die zum Brett passt/.test(await kiText(page)), 'freie Frage, nur Falsches: klare Meldung');
+      await page.close();
+    })(),
+    (async () => {
+      const { page } = await partie(browser, { haengt: sse('Dein Läufer b3 greift d5 an. ' + FALSCH + ' Und dann komm') });
+      await frage(page, 'Was ist hier los?');
+      await page.waitForFunction(() => /Coach formuliert/.test(document.getElementById('msgs').textContent), null, { timeout: 20000 }); await page.waitForTimeout(400);
+      ok(!/greift d5 an/.test(await page.evaluate(() => window.seen)), 'während die KI schreibt, steht nur der Status da');
+      await page.click('#bSend'); await fertig(page);
+      ok(await kiText(page) === 'Dein Läufer b3 greift d5 an. …(abgebrochen)', `Stopp: nur fertige, geprüfte Sätze (${await kiText(page)})`);
+      await page.close();
+    })(),
+    /* Prüfregeln einzeln: richtige Sätze zur selben Stellung müssen durchgehen, falsche auffallen */
+    (async () => {
+      const { page } = await partie(browser);
+      const r = await page.evaluate(({ IPAD, wahr, falsch }) => {
+        const t = new Chess(), sans = []; let vor = ''; for (const u of IPAD) { vor = t.fen(); sans.push(de2(t.move({ from: u.slice(0, 2), to: u.slice(2, 4) }).san)) }
+        function de2(x) { return x.replace(/[NBRQ]/g, c => ({ N: 'S', B: 'L', R: 'T', Q: 'D' })[c]).replace(/O-O/g, '0-0') }
+        const C = { me: 'w', base: [t.fen()], lines: [[t.fen(), ['Lg5', 'Sf5', 'Lxf6', 'Sxd4', 'Dg4']], [vor, ['Se7']], [new Chess().fen(), sans, 1]], seed: '', facts: '', v: 60 }, f = s => checkText(s, C).map(b => b.m);
+        return { alarm: wahr.filter(s => f(s).length).map(s => s + ' → ' + f(s)), durch: falsch.filter(s => !f(s).length) };
+      }, { IPAD, wahr: WAHR, falsch: FALSCHE });
+      ok(!r.alarm.length, `${WAHR.length} richtige Sätze gehen durch ${r.alarm.join(' | ')}`);
+      ok(!r.durch.length, `${FALSCHE.length} falsche Sätze fallen auf ${r.durch.join(' | ')}`);
+      await page.close();
+    })()
+  ]);
+
+  /* 8. Züge im Chat der laufenden Partie sind Links wie im Fehler-Training: Stellung davor, ein Pfeil, zurück mit ↶ oder Tipp aufs Brett */
+  await Promise.all([
+    (async () => {
+      const { page, errs } = await partie(browser, { vp: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true } }), start = await brett(page);
+      await chip(page, 'Bester Zug?'); await fertig(page);
+      const l = lastCoach(page).locator('.mv'), t = await l.allTextContents();
+      ok(t.length >= 4 && t[0] === t[1] && (await lastCoach(page).innerText()).includes(`Folge: ${t.slice(1).join(' ')}`), `ohne Schlüssel: alle Züge der Engine-Antwort sind Links (${t.join(' ')})`);
+      await l.nth(3).click();
+      ok(await kopfzeile(page) === `Variante · 14. ${t.slice(1, 4).join(' ')}` && await pfeil(page) === GRUEN && await brett(page) !== start, `Zug antippen: ${await kopfzeile(page)}`);
+      ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390) && /Zur Partie/.test(await page.locator('#strip').innerText()), 'Handybreite: nichts ragt heraus, Hinweis zum Zurück steht da');
+      await page.click('#bUndo');
+      ok(await brett(page) === start && (await partieStand(page)).moves.length === 26 && /Du bist am Zug/.test(await kopfzeile(page)), '↶ schließt die Variante und nimmt keinen Zug zurück');
+      await l.nth(2).click(); await page.click('#board [data-sq="e5"]');
+      ok(await brett(page) === start && !(await page.locator('#board .sel').count()), 'Tipp aufs Brett schließt die Variante, ohne eine Figur zu wählen');
+      /* Zurücknehmen und neu laden: Der Link zeigt weiter die Stellung, zu der die Antwort gehört */
+      await page.click('#bUndo');
+      ok((await partieStand(page)).moves.length === 24, '↶ ohne offene Variante nimmt wie bisher den Zug zurück');
+      await page.reload(); await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+      ok((await page.locator('.msg.coach .mv').allTextContents()).join() === t.join(), 'nach dem Neuladen sind die Links noch da');
+      const vorher = await brett(page); await page.locator('.msg.coach .mv').first().click();
+      ok(await brett(page) === start && await kopfzeile(page) === `Variante · 14. ${t[0]}`, 'der Link zeigt die Stellung von damals, nicht die nach dem Zurücknehmen');
+      await page.click('#bUndo');
+      ok(await brett(page) === vorher && !errs.length, 'danach steht wieder die laufende Partie da ' + errs.join(' | '));
+      await page.close();
+    })(),
+    (async () => {
+      const { page, errs, prompts } = await partie(browser, { antworten: ['Mit 14. Dxf6 verlierst du die Dame, denn er antwortet **gxf6**. Vor 13. Tfe1 stand sie noch sicher.', 'Mit Lg5 greifst du seinen Springer f6 an. Auf e5 steht dein Springer.'] });
+      /* Fehlermeldung: Dame schlägt auf f6 und geht verloren */
+      await page.click('#board [data-sq="f3"]'); await page.click('#board [data-sq="f6"]');
+      await page.waitForSelector('.acts button'); await fertig(page);
+      const m = lastCoach(page), zug = x => m.locator('.mv', { hasText: x });
+      ok(prompts.length === 1 && await zug('Dxf6').count() >= 2 && await zug('gxf6').count() >= 2 && await zug('Tfe1').count() === 1, `Fehlermeldung: Züge in App-Hinweis und KI-Text sind Links (${(await m.locator('.mv').allTextContents()).join(' ')})`);
+      const nach = await brett(page);
+      await zug('gxf6').first().click();
+      ok(/^Variante · 14\. Dxf6 gxf6$/.test(await kopfzeile(page)) && await pfeil(page) === ORANGE && await brett(page) === nach, 'Antwort des Gegners: Stellung nach dem Fehler, oranger Pfeil');
+      await zug('Dxf6').first().click();
+      ok(await kopfzeile(page) === 'Gespielt · 14. Dxf6' && await pfeil(page) === ORANGE && await brett(page) !== nach, 'der eigene Fehler ist als gespielt gekennzeichnet');
+      await zug('Tfe1').click();
+      ok(await kopfzeile(page) === 'Gespielt · 13. Tfe1' && await pfeil(page) === GRUEN, 'auch ein früherer Partiezug zeigt seine Stellung');
+      await m.locator('.eng .mv').last().click();
+      ok(await pfeil(page) === GRUEN && /^Variante · 14\. /.test(await kopfzeile(page)), `besserer Zug mit grünem Pfeil (${await kopfzeile(page)})`);
+      await page.click('#bUndo');
+      ok(await brett(page) === nach && (await partieStand(page)).moves.length === 27, 'Partie pausiert: ↶ schließt zuerst nur die Variante');
+      await page.click('#bUndo');
+      ok((await partieStand(page)).moves.length === 26, 'zweites ↶ nimmt den Fehler zurück');
+      /* offene Variante, während der Gegner zieht: Sie schließt sich, das Brett zeigt die Partie */
+      await frage(page, 'Was macht Lg5?'); await fertig(page);
+      ok((await lastCoach(page).locator('.mv').allTextContents()).join() === 'Lg5', 'KI-Text: Zug ist ein Link, das Feld in „Auf e5“ bleibt Text');
+      await page.click('#board [data-sq="e3"]'); await page.click('#board [data-sq="g5"]');
+      await lastCoach(page).locator('.mv').first().click();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('zlc_game')).moves.length === 28 || document.querySelector('.app.paused'), null, { timeout: 30000 });
+      await page.waitForFunction(() => /Du bist am Zug|Pause|pausiert/.test(document.getElementById('state').innerText), null, { timeout: 30000 });
+      const b2 = await brett(page); await page.reload(); await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
+      ok(await brett(page) === b2 && !errs.length, 'zieht der Gegner bei offener Variante, steht danach die Partie auf dem Brett ' + errs.join(' | '));
+      await page.close();
+    })()
+  ]);
 } finally { await browser.close() }
 console.log(fails ? `\n${fails} Fehler` : '\nAlle Prüfungen bestanden');
 process.exit(fails ? 1 : 0);

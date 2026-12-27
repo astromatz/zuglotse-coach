@@ -37,10 +37,10 @@ const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FEHLER ') + msg); if (!c) f
 
 async function setup(browser, { key = false, cc = '', chesscom, stat = null } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  const prompts = [], ccCalls = [];
+  const prompts = [], ccCalls = [], antworten = []; // antworten: Texte der KI für die nächsten Anfragen, sonst der feste Satz
   await page.route('https://generativelanguage.googleapis.com/**', async r => {
     prompts.push(r.request().postData() || '');
-    await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse('Erklärung vom Coach. Der Springer auf e5 ist stark.') });
+    await r.fulfill({ status: 200, contentType: 'text/event-stream', headers: CORS, body: sse(antworten.shift() || 'Erklärung vom Coach. Der Springer auf e5 ist stark.') });
   });
   await page.route('https://api.chess.com/**', async r => { ccCalls.push(r.request().url()); await (chesscom || (r => r.abort()))(r) });
   await page.addInitScript(({ key, cc, LIVE, stat }) => {
@@ -57,7 +57,7 @@ async function setup(browser, { key = false, cc = '', chesscom, stat = null } = 
   }, { key, cc, LIVE, stat });
   await page.goto(URL);
   await page.waitForFunction(() => /·/.test(document.getElementById('state').textContent), null, { timeout: 60000 });
-  return { page, prompts, ccCalls };
+  return { page, prompts, ccCalls, antworten };
 }
 const okChesscom = async r => {
   const u = r.request().url();
@@ -219,7 +219,7 @@ try {
   {
     /* zwei ältere ausgewertete Partien, jeweils mit „Drohung übersehen“ als häufigstem Fehler: Partie A ist dann die dritte in Folge */
     const old = d => ({ id: 'alt' + d, d, r: 'N', c: 'w', cls: 'Schnellschach', op: null, a: 70, oa: 80, n: 20, b: 5, ph: [[10, 700, 1], [10, 700, 1], [0, 0, 0]], th: { drohung_uebersehen: 2, taktik_verpasst: 1 }, mf: 0, mm: 0, g: 0, u: 0, v10: null, win: 0 });
-    const { page, prompts } = await setup(browser, { key: true, cc: 'MeinName', chesscom: okChesscom, stat: { games: [old(1000), old(2000)] } });
+    const { page, prompts, antworten } = await setup(browser, { key: true, cc: 'MeinName', chesscom: okChesscom, stat: { games: [old(1000), old(2000)] } });
     await page.click('#bImp');
     await page.waitForFunction(() => document.querySelectorAll('#ccList .gi').length === 3, null, { timeout: 10000 });
     ok(true, 'gespeicherter Name: Liste lädt ohne Eingabe');
@@ -291,6 +291,12 @@ try {
     await chip(page, 'Bester Zug?');
     ok(!/Variante/.test(await state(page)), 'Knopf in der Variante führt zurück zur Partiestellung');
     await last();
+    /* Brettprüfung: Auch in der Analyse erscheint keine KI-Antwort mit einer erfundenen Figur */
+    const vorher = prompts.length;
+    antworten.push('Erklärung vom Coach. Deine drei Damen auf d4, e4 und f4 stehen stark.', 'Erklärung vom Coach. Achte auf Drohungen.');
+    await chip(page, 'Bester Zug?');
+    await page.waitForFunction(() => /Achte auf Drohungen/.test([...document.querySelectorAll('.msg.coach')].at(-1).textContent), null, { timeout: 20000 });
+    ok(prompts.length === vorher + 2 && !/Damen auf d4/.test(await page.locator('#msgs').textContent()), 'Brettprüfung: erfundene Figuren werden in der Analyse korrigiert und nie angezeigt');
     /* Brett klein: Chat wird höher, Wahl wird gemerkt, nur in der Analyse */
     const size = () => page.evaluate(() => [document.getElementById('board').getBoundingClientRect().height, document.getElementById('msgs').clientHeight, document.getElementById('strip').clientWidth]);
     const [b1, m1, s1] = await size();
